@@ -19,9 +19,14 @@
   function position(i,time) {
     const from = plays[i-1] || origin;
     const [,hit,end,x,y,apex,bend] = plays[i];
-    // Stretch the first few metres after an iron strike for the follow-through.
+    // Match the time ramp in drone.path through the two iron finishes.
     const elapsed = range(hit,end,time);
-    const t = i===1 || i===2 ? elapsed*(.008+.992*ease(0,.37,elapsed)) : i===3 ? elapsed*(.045+.955*ease(0,.44,elapsed)) : elapsed;
+    const dt=max(0,time-hit);
+    let t=elapsed;
+    if(i===1 || i===2) {
+      const flight=elapsed*(.008+.992*ease(0,.37,elapsed));
+      t=mix(.0011*(dt/1.4)**3,flight,ease(2.35,i===1?6:4.9,dt));
+    } else if(i===3) t*=.045+.955*ease(0,.44,elapsed);
     const air = min(1,t/.82);
     let z = 4*apex*air*(1-air);
     if (t>.82) z = apex*.029*Math.abs(sin((t-.82)*PI/.09))*(1-range(.82,1,t));
@@ -43,12 +48,16 @@
     // Transcribe the lens shifts from the macro rigs. Cropping around the
     // subject preserves the club and the line of the putt in portrait.
     let anchor=.5;
-    if(t>=35.6 && t<43.6) anchor+=.12*(1-ease(39.2,41.2,t));
-    else if(t>=63.7 && t<70.6) anchor+=.12*(1-ease(66.55,68.55,t));
-    else if(t>=84.2) anchor+=.105*(1-ease(88.9,90.4,t));
+    const iron=t>=39.9 && t<42.6, wedge=t>=67.3 && t<69.9;
+    if(iron) anchor+=.105*(1-ease(39.9,41.2,t));
+    else if(wedge) anchor+=.105*(1-ease(67.25,68.55,t));
+    else if(t>=86.4) anchor+=.105*(1-ease(88.9,90.2,t));
     else {
-      for(const [a,b] of [[29,35.6],[58,63.7],[80,84.2]]) {
-        if(t>=a && t<b) anchor+=.083*ease(a,b+.4,t);
+      for(const [end,cut] of [[28,39.8],[57,67.2],[79,86.3]]) {
+        if(t>=end-.6 && t<=cut) anchor+=.105*ease(end-.6,cut-1.6,t);
+      }
+      for(const [hit,finish] of [[41.2,47.1],[68.55,73.4]]) {
+        if(t>=hit && t<finish) anchor+=.07*(1-ease(hit+2,finish,t));
       }
     }
     const width=max(w,h*16/9),height=width*9/16;
@@ -63,16 +72,11 @@
       const depth=distance-((dx*sin(a)-dy*Math.cos(a))*d+1.22*v*z)/distance;
       anchor+=(dx*Math.cos(a)+dy*sin(a))*(40+9*v)/(36*depth);
     }
-    const macro=(t>=35.6&&t<43.6)||(t>=63.7&&t<70.6)||(t>=84.2&&t<90.2);
+    const macro=iron||wedge||(t>=86.4&&t<90.2);
     const subject=macro?.45:.5;
     const x=min(0,max(w-width,mix(w*subject-width*anchor,(w-width)*anchor,ease(.62,1.5,w/h))));
     const y=(h-height)*.5;
     return {index,focus:position(index,t),phase,x,y,width,height};
-  }
-  function glow(c,x,y,r,color) {
-    const grad=c.createRadialGradient(x,y,0,x,y,r);
-    grad.addColorStop(0,color);grad.addColorStop(1,'rgba(255,218,135,0)');
-    c.fillStyle=grad;c.fillRect(x-r,y-r,2*r,2*r);
   }
   // The optical centre follows the ball in the rendered sequence. Track
   // Blender's lens shift when cropping for different viewport shapes.
@@ -104,12 +108,6 @@
     else {
       const lens=camera(w,h,(frame.index-25)/10);
       c.drawImage(frame.image,lens.x,lens.y,lens.width,lens.height);
-    }
-    // A brief exposure bloom hides the cut from the tracking lens to the drone.
-    if(t>11.2 && t<12.8){
-      const amount=sin((t-11.2)*PI/1.6)**2;
-      glow(c,w/2,h*.45,max(w,h)*1.18,'rgba(255,222,159,'+(.94*amount)+')');
-      glow(c,w/2,h*.45,h*.29,'rgba(255,252,233,'+amount+')');
     }
     return cam;
   }

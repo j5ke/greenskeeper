@@ -98,79 +98,92 @@ test('scrubbing backwards reproduces the same canvas commands without unbalanced
   assert.deepEqual(samples.reverse().map(trace),forward.reverse());
 });
 
-test('round controls play, pause, seek, rewind, replay and honor reduced motion',async()=>{
-  // Deterministic animation clock and simulated scroll events for the DOM controller.
-  const events={}, queue=[];
-  const element=(extra={})=>({
-    style:{}, dataset:{},attrs:{},visible:new Set(),
-    setAttribute(name,value){this.attrs[name]=value},
-    removeAttribute(name){delete this.attrs[name]},
-    contains(target){return target===this},
-    ...extra
-  });
-  const nodes=new Map();
-  const find=selector=>{
-    if(!nodes.has(selector)){
-      const el=element({querySelector:find});
-      el.classList={toggle(key,on){if(on)el.visible.add(key);else el.visible.delete(key)}};
-      nodes.set(selector,el);
-    }
+test('scroll, decoding, crop, chapters and replay share the same reversible timeline',async()=>{
+  const events={}, nodes=new Map(), classes=new Set(), queue=[], decoding=new Map(), draws=[];
+  let observer, now=0;
+  function find(selector) {
+    if(!nodes.has(selector)) nodes.set(selector,{
+      querySelector:find,style:{setProperty(){}},hidden:false,
+      focus(){document.activeElement=this},
+      classList:{toggle(name,on){if(on)classes.add(name);else classes.delete(name)}}
+    });
     return nodes.get(selector);
-  };
-  const stage=find('.stage'), root=find('.round');
-  const shots=[0,36,64,85].map(shot=>element({dataset:{shot}}));
-  const windows=[...readFileSync('templates/home.html','utf8').matchAll(/data-window="([\d,.]+)"/g)]
-    .map(match=>element({dataset:{window:match[1]},querySelector:()=>null}));
-  stage.querySelectorAll=q=>q==='[data-window]'?windows:shots;
-  stage.clientWidth=1280;stage.clientHeight=800;
-  root.offsetHeight=8000;
-  root.getBoundingClientRect=()=>({top:-env.scrollY});
-  find('canvas').getContext=()=>({setTransform(){}});
+  }
+  const document={querySelector:find,querySelectorAll:()=>[],addEventListener(type,handler){events[type]=handler}};
+  const watch=find('.watch'), controls=find('.controls');
+  watch.contains=()=>false;
+  controls.contains=el=>el===find('.toggle')||el===find('.close');
+  find('.flight-phone').querySelectorAll=()=>[find('home'),find('studio'),find('share')];
+  find('canvas').getContext=()=>({
+    setTransform(){},fillRect(){},beginPath(){},arc(){},stroke(){},createLinearGradient(){return {addColorStop(){}}},
+    drawImage(img,x,y,w,h,dx,dy,dw,dh) {
+      assert.ok(dx<=1e-6 && dx+dw>=389.99);
+      draws.push({frame:8*Number(img.src.slice(-7,-5))+x/960+y/540*4,dx,dw});
+    }
+  });
   const media={matches:false,addEventListener(type,fn){events.motion=fn}};
-  class Observer {observe(){}}
-  const requests=[];
-  let clock,now=0,shown;
   const env={
-    scrollY:0,devicePixelRatio:2,matchMedia:()=>media,
-    addEventListener:(type,fn)=>{events[type]=fn},
-    document:{querySelector:find,querySelectorAll:()=>[],addEventListener(){}},
-    Image:class { set src(path){requests.push(path);assert.ok(readFileSync(path).length);this.onload()} },
-    ResizeObserver:Observer,IntersectionObserver:Observer,
-    requestAnimationFrame:cb=>queue.push(cb),
-    scrollTo({top}){env.scrollY=top;events.scroll()},
-    GolfRound:{...window.GolfRound,render(ctx,w,h,t,art){clock=t;shown=art.sequence(window.GolfRound.sample(t)).index;return camera(w,h,t)}}
+    Image:class{decode(){return new Promise(resolve=>decoding.set(this.src,resolve))}},
+    document,cancelAnimationFrame(){queue.length=0},requestAnimationFrame(fn){queue.push(fn);return 1},
+    scrollY:0,scrollTo({top}){env.scrollY=top},addEventListener:document.addEventListener,
+    matchMedia:()=>media,ResizeObserver:class{observe(){}},
+    IntersectionObserver:class {constructor(fn){observer=fn}observe(){}}
   };
+  const stage=find('.stage'),root=find('.round');
+  stage.offsetHeight=844;
+  stage.offsetWidth=390;
+  root.offsetHeight=3376;
+  root.getBoundingClientRect=()=>({top:-env.scrollY});
+  const chapters=Array.from(readFileSync('templates/home.html','utf8').matchAll(/data-frames="([0-9,]+)"/g),
+    m=>({style:{},dataset:{frames:m[1]}}));
+  stage.querySelectorAll=()=>chapters;
   env.window=env;
   vm.runInNewContext(readFileSync('assets/story.js','utf8'),env);
-  await new Promise(resolve=>setImmediate(resolve));
-  const advance=n=>{for(let i=0;i<n&&queue.length;i++)queue.shift()(now+=25)};
-  assert.ok(root.visible.has('ready'));
-  assert.ok(requests.filter(path=>path.includes('launch/')).length<30);
-  env.scrollTo({top:360});advance(100);
-  assert.equal(shown,60);
-  env.scrollTo({top:0});advance(100);
-  assert.equal(shown,0);
-  find('.watch').onclick();advance(100);
-  assert.ok(clock>4 && clock<7);
-  find('.toggle').onclick();advance(1);
-  assert.equal(queue.length,0);
-  shots[3].onclick();advance(100);
-  assert.equal(clock,85);
-  assert.equal(shown,875);
-  assert.equal(find('.yardage').textContent,'20 ft');
-  env.scrollTo({top:1440});advance(100);
-  assert.equal(clock,20);
-  assert.equal(shown,225);
-  assert.equal(windows[0].style.opacity,1);
-  find('.toggle').onclick();advance(2200);
-  assert.equal(clock,100);
+  function step() { if(queue.length) queue.shift()(now+=16); }
+  async function settle(){
+    for(let i=0;i<100 && (queue.length||decoding.size);i++){
+      step();
+      assert.ok(decoding.size<=3);
+      const requests=[...decoding.values()];
+      decoding.clear();
+      requests.reverse().forEach(resolve=>resolve());
+      await new Promise(resolve=>setImmediate(resolve));
+    }
+    assert.equal(queue.length+decoding.size,0);
+  }
+  function scroll(frame){env.scrollY=frame/479*2532;events.scroll()}
+  step();
+  scroll(242);step();
+  scroll(0);await settle();
+  assert.equal(draws.at(-1).frame,0);
+  for(const frame of [44,66,90,110,130,180,280,360,280,180,130,110,90,66,44]){
+    scroll(frame);await settle();
+    const {frame:rendered,dx,dw}=draws.at(-1);
+    assert.ok(Math.abs(rendered-frame)<=1);
+    if(frame>=80) assert.ok(Math.abs(dx+.5*dw-195)<.5);
+    if(frame>=180)assert.equal(chapters[[180,280,360].indexOf(frame)].style.opacity,1);
+  }
+  find('.toggle').onclick();step();
+  assert.equal(find('.toggle').textContent,'Pause');
+  events.wheel({target:stage});
+  assert.equal(find('.toggle').textContent,'Play');
+  scroll(479);await settle();
+  assert.equal(find('.memory').hidden,false);
   assert.equal(find('.yardage').textContent,'Birdie');
-  find('.toggle').onclick();advance(5);
-  assert.ok(clock<1);
-  media.matches=true;events.motion();advance(5);
-  assert.equal(clock,0);
-  assert.equal(root.style.height,'');
-  assert.equal(root.visible.has('ready'),false);
+  watch.onclick();step();
+  observer([{isIntersecting:false}]);
+  assert.equal(find('.toggle').textContent,'Play');
+  media.matches=true;
+  events.motion();
+  assert.equal(classes.has('scrub'),false);
+  assert.equal(find('.intro').inert,false);
+});
+
+test('a direct route to the app remains available above the short tour',()=>{
+  const html=readFileSync('templates/home.html','utf8');
+  assert.match(html,/<canvas width="960" height="540"/);
+  assert.match(html,/href="#your-game".*Explore the app/);
+  assert.match(readFileSync('assets/story.css','utf8'),/height:400svh/);
 });
 
 test('macro frames cover the viewport and draw a single ball through impact',()=>{
@@ -196,5 +209,34 @@ test('every shot frame exists and has a WebP signature',()=>{
   for(let i=1;i<=1005;i++){
     const frame=readFileSync(window.GolfRound.source(i));
     assert.equal(frame.toString('ascii',8,12),'WEBP');
+  }
+});
+
+test('iron shots leave the face continuously and stay close through the finish',()=>{
+  for (const i of [1,2]) {
+    const [,hit,rest]=plays[i];
+    const start=position(i,hit);
+    const metres=t=>{
+      const p=position(i,t);
+      return Math.hypot(p.x-start.x,p.y-start.y)/4;
+    };
+    assert.ok(metres(hit+.1)>0);
+    assert.ok(metres(hit+1.4)<.25);
+    assert.ok(metres(hit+2.3)<1);
+    let previous=0;
+    for(let n=1;n<=1000;n++) {
+      const distance=metres(hit+(rest-hit)*n/1000);
+      assert.ok(distance>previous);
+      previous=distance;
+    }
+  }
+});
+
+test('the compact film contains 480 frames in 60 four-by-two WebP sheets',()=>{
+  for(let i=0;i<60;i++){
+    const sheet=readFileSync('images/tour/'+String(i).padStart(2,'0')+'.webp');
+    assert.equal(sheet.toString('ascii',8,16),'WEBPVP8 ');
+    assert.equal(sheet.readUInt16LE(26)&0x3fff,3840);
+    assert.equal(sheet.readUInt16LE(28)&0x3fff,1080);
   }
 });

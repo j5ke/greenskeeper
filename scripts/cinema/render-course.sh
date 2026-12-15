@@ -17,9 +17,9 @@ segment() {
     cwebp -quiet -q "$quality" -m 5 "$GK_WORK/r$i.png" -o "images/round/$i.webp"
   done
 }
-segment 120 355 960 4 74
-segment 356 435 1024 5 78
-segment 436 636 960 4 74
-segment 637 705 1024 5 78
-segment 706 841 960 4 74
-segment 842 980 1024 5 78
+segment 120 398 960 4 74
+segment 399 425 1024 5 78
+segment 426 672 960 4 74
+segment 673 698 1024 5 78
+segment 699 863 960 4 74
+segment 864 980 1024 5 78

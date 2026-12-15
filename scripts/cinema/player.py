@@ -153,12 +153,14 @@ def pose(root,phase,kind):
     extent={'putter':.134,'iron':1,'wedge':.89}[kind]
     turn=a*extent
     tilt=.55 if putting else .494-.34*max(0,-turn)
-    yaw=turn*1.34 if not putting else 0
+    # Start unwinding the lower body while the club is still changing direction.
+    transfer=0 if putting else smooth((phase-.39)/.24)*(1-smooth((phase-.65)/.35))
+    yaw=turn*1.34-.24*transfer if not putting else 0
     spine=Q(Z,yaw) @ Q(Y,tilt) if turn<0 else Q(Y,tilt) @ Q(Z,yaw)
-    hip=V((-.954 if not putting else -.818,.072*turn,.927))
+    hip=V((-.954 if not putting else -.818,.072*turn-.045*transfer,.927-.028*transfer))
     pelvis=part('hips')
     pelvis.location=hip
-    pelvis.rotation_quaternion=Q(Z,turn*.79)
+    pelvis.rotation_quaternion=Q(Z,turn*.79-.51*transfer)
     chest=part('torso')
     chest.location=hip+Z*.08
     chest.rotation_quaternion=spine
@@ -173,10 +175,13 @@ def pose(root,phase,kind):
         # Fold the trail elbow at the top and wrap the hands above the
         # opposite shoulder at the finish. The lead arm stays extended.
         hands += (Z*.225-Y*(.097 if turn>0 else -.119)) * turn**2
+    hands.y += .045*transfer
     # Fixed shaft length. Rotate the cutting edge about the hands.
     loft={'iron':.032,'wedge':.05,'putter':0}[kind]
     rest=V((-.04,.0213+loft*.49,.032))-V((hip.x+.402*sin(.55 if putting else .494)+arm0.x,0,1.007+.402*cos(.55 if putting else .494)+arm0.z))
-    swing=Q(rest.cross(Y).normalized(),turn*(1.56 if putting else 4.25))
+    # Retain the wrist hinge into delivery and let the shaft release through impact.
+    lag=0 if putting else .5*sin(pi*smooth((phase-.44)/.21))
+    swing=Q(rest.cross(Y).normalized(),turn*(1.56 if putting else 4.25)+lag)
     tip=hands+swing@rest
     shaft=part('shaft')
     _span(shaft,hands,tip)

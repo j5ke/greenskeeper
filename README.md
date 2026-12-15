@@ -13,16 +13,15 @@ Open http://localhost:4173. Edit `templates/home.html` for homepage copy, `asset
 
 Articles render as complete HTML without JavaScript, with unique titles/descriptions, canonicals, BlogPosting metadata, linked sources, related guides, and a small product CTA after the article. Search and category filtering enhance the journal when JavaScript is available. Illustrations are decorative, not photos of the named courses. Article read times are calculated from content.
 
-## Scroll through the 18th
+## Play the 18th
 
-The homepage follows a four-shot par 5 in either scroll direction. Play the round drives the same clock automatically. The page loads a still for reduced motion. A moving window of decoded WebP frames supports fast reversal, and a small set of retained frames covers large jumps. The review movie stays out of the public site.
+The ten-second film occupies three viewport heights of native scroll. Both directions and the optional Play button use the same canvas and 480 samples. Memories, Badge Studio and Stats use the original 24 fps cue clock in `templates/home.html`. Reduced motion keeps the static hero until explicit playback.
 
-- `scripts/cinema/render.sh` builds the opening on macOS with Blender 5.3, sips and cwebp. `scripts/cinema/render-course.sh` builds the six remaining segments. The Pages build uses the committed renders directly.
-- `launch.py` supplies the dimpled shell and single-color imprint from `images/greenskeeper-logo.png`. `round.py` frames the centimeter-scale iron, wedge and putting rigs. `irons.py` builds the three clubs.
-- `drone.py` tracks the flying ball, shot trace and flag in meters. `coast.py` uses the original 724 × 2172 course image at four pixels per meter as surface color and terrain reference. `player.py` poses the golfer on the sloping lies.
-- `assets/round.js` maps the 0–100 clock to the poster and 144 launch frames at 12 samples per unit, followed by 861 course frames at 10 samples per unit. The last frame holds from 98 through 100. Keep trajectory changes in sync with the renderer and regenerate affected segments.
-- `assets/story.js` handles frame loading, scroll and playback. Each `data-window` in `templates/home.html` gives the four clock positions for entering, holding and leaving. `assets/story.css` styles the overlays. The iPhone screenshots are Greenskeeper 2.0 marketing captures with sample data.
-- Run `node --test tests/round.test.cjs` to verify the frame manifest, camera framing, trajectory, reverse rendering and controls with simulated canvas and DOM APIs.
+- Open `index.html` directly or serve the directory. The browser uses `images/tour/00.webp` through `59.webp`. Each sheet holds eight frames in a four by two grid. The MP4 is an offline review copy without the HTML overlays.
+- `assets/story.js` requests up to three sheets concurrently, prioritizes the next sample and keeps a small reverse buffer. The camera, portrait crop, phone, score and final badge all follow the displayed frame.
+- Run `bash scripts/cinema/render-short.sh` on macOS with Blender 5.3, sips, cwebp, Python 3 and FFmpeg. Set BLENDER and BLENDER_PYTHON if needed. Set GK_WORK to an absolute scratch directory to retain the PNG masters. Keep the original `images/launch` sequence for the macro lens match. Regenerate it with `bash scripts/cinema/render.sh` if necessary.
+- `launch.py` renders samples 0–79 directly at subframe times. `flyover.py` renders the chase and aerial samples 80–479. `sky.py` uses Blender’s bundled NumPy to composite the solar disc, occlusion and atmospheric depth. `short-film.py` emits the sheets and MP4.
+- Run `npm test` and `python3 -m unittest discover -s tests`. Run `python3 scripts/package_site.py` to build the public site in `_site`. The long-form source sequences and the review film stay out of that build.
 
 ## GitHub Pages setup
 

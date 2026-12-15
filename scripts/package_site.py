@@ -8,7 +8,9 @@ if output.exists():
     shutil.rmtree(output)
 build(output=output)
 for folder in ('assets', 'images'):
-    shutil.copytree(ROOT / folder, output / folder)
+    # Keep the original long-form masters in the repository for re-edits.
+    exclude = ('round', 'launch', 'hole-18.mp4') if folder == 'images' else ('round.js',)
+    shutil.copytree(ROOT / folder, output / folder, ignore=shutil.ignore_patterns(*exclude))
 for name in ('privacy.html', 'terms.html', 'support.html', 'CNAME'):
     if (ROOT / name).exists():
         shutil.copy2(ROOT / name, output / name)

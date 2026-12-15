@@ -362,15 +362,33 @@ def pose(t):
     cam.data.dof.focus_distance=(cam.location-center).length-1.97
     cam.data.shift_x=-.195+.16*ease(1,5,t)+.035*ease(5,7,t)
     cam.data.shift_y=-.047+.02*ease(1,5,t)-.103*ease(5.2,8.4,t)+.1*ease(9,12,t)
-    horizon.location.x=cam.data.shift_x*453+-35*ease(5,9,t)-23
-    horizon.location.y=cam.data.shift_y*453+30*ease(0,5,t)-74*ease(5,9,t)
-    horizon.scale=(314,186,1)
+    # Rack focus from the dimples to the setting sun in the cypress.
+    pan=ease(5.7,10.8,t)
+    widen=ease(1.2,6.9,t)
+    width=314+78*widen+249*pan
+    height=186+46*widen+148*pan
+    horizon.location.x=cam.data.shift_x*453-23+175*widen-558*pan
+    horizon.location.y=cam.data.shift_y*453+30*ease(0,5,t)-137*ease(5,10,t)
+    horizon.scale=(width,height,1)
+    # The shadowed hemisphere faces the lens at the end of the drive.
+    sun=bpy.data.objects['Late sun']
+    sun.location=(16-32*pan,16-17*pan,12-3.5*pan)
+    aim(sun,(0,0,Z))
+    sun.data.energy=17-7*pan
 for frame in map(int,filter(None,os.getenv('FRAMES','0').split(','))):
     pose(frame/12)
     s.render.filepath=str(OUT/('f%03d.png'%frame))
     tic=time.time()
     bpy.ops.render.render(write_still=True)
     print('Frame',frame,'seconds',time.time()-tic,flush=True)
+
+# Sample the accelerated opening directly, including subframes at impact.
+if os.getenv('SHORT_MACRO'):
+    for a,b,i,j in [(0,18,0,36),(18,34,36,51),(34,70,51,70),(70,80,70,79)]:
+        for frame in range(a,b):
+            pose((i+(frame-a)*(j-i)/(b-a))/12)
+            s.render.filepath=str(OUT/f'b{frame:03}.png')
+            bpy.ops.render.render(write_still=True)
 
 # Render the same printed ball in isolation for the overhead camera.
 if os.getenv('OVERHEAD'):

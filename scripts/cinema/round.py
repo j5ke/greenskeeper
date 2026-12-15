@@ -1,6 +1,6 @@
 """Second unit. Frame numbers are tenths of a unit on the site's shot clock.
 The impact rigs use cm like launch.py. The drone rig works in metres."""
-import os, sys, time
+import os, sys, time, subprocess
 from pathlib import Path
 from math import sin, cos, pi, radians, sqrt, exp
 sys.path.insert(0,str(Path(__file__).resolve().parent))
@@ -156,7 +156,7 @@ def approach_setup(kind):
     put=kind=='wedge'
     head=irons.build(kind)
     blades(0)
-    bpy.ops.mesh.primitive_circle_add(vertices=96,radius=48,fill_type="NGON",location=(0,0,-.015))
+    bpy.ops.mesh.primitive_circle_add(vertices=96,radius=200,fill_type="NGON",location=(0,0,-.015))
     bed=mat('Fringe',(.017,.041,.003),.95)
     bed.node_tree.nodes.get('Principled BSDF').inputs['Specular IOR Level'].default_value=.03
     bump(bed,890,.25)
@@ -172,38 +172,51 @@ def approach_setup(kind):
                    [(0,1,2),(0,2,3),(1,3,2),(0,3,1)],root if i%4==1 else leaf)
         cut.append((piece,Vector((-rng.uniform(.4,3.6),rng.uniform(-3.4,3.4),0)),
                     Vector((-rng.uniform(2,31),rng.uniform(-7,7),rng.uniform(2,15))),rng.uniform(0,.29)))
+    loft=radians(42 if put else 26)
+    # Apply deformation in clubface space independently of backspin.
+    contact=obj('Contact normal',None)
+    contact.rotation_euler.y=loft
+    ball.parent=contact
+    ball.rotation_mode='QUATERNION'
+    unrotate=Quaternion((0,1,0),-loft)
     def shot(t):
         dt=t-(68.55 if put else 41.2)
-        forward=max(dt,0)
-        travel=(dt*4.7+dt**3*6.3) if dt>=-1.5 else mix(-.74,-28.3125,ease(-4.2,-1.5,dt))
+        # Ramp into high-speed photography without stopping the club.
+        travel=2.15*dt+8.6*dt**3
         u=max(0,travel)
-        speed=1.31 if put else 1.44
-        move=speed*(.5*u*u/.62 if u<.62 else u-.31)
-        loft=radians(42 if put else 26)
+        speed=1.28 if put else 1.43
         launch=.65 if put else .34
-        crush=max(0,u-move*(1+launch*sin(loft)))*.36
+        # Integrate speed during contact. Normal displacement gives the
+        # remaining overlap, with elastic recovery before separation.
+        duration=2.05 if put else 1.78
+        move=speed*(.5*u*u/duration if u<duration else u-.5*duration)
+        overlap=(u-move)*cos(loft)-(.087*u+launch*move)*sin(loft)
+        squash=max(0,overlap/R)
+        radial=(1-squash)**-.5
+        contact.scale=(1-squash,radial,radial)
         center=Vector((-move,0,R+.37+move*launch))
-        ball.location=center
-        ball.scale=(1-crush,1+crush*.46,1+crush*.46)
-        ball.rotation_mode='QUATERNION'
-        ball.rotation_quaternion=Quaternion((0,1,0),move*(.138 if put else .086))@Quaternion((0,0,1),-.65 if put else -.44)
+        contact.location=center
+        ball.location=(0,0,0)
+        ball.rotation_quaternion=unrotate@Quaternion((0,1,0),move*(.138 if put else .086))@Quaternion((0,0,1),-.65 if put else -.44)
         head.location=(-travel,.003*travel**2,.37-.087*travel+.005*travel**2)
         head.rotation_euler=(0,-.009*travel,.007*travel)
         for piece,origin,velocity,delay in cut:
             p=max(0,dt-.19-delay)
             piece.location=origin+velocity*p-Vector((0,0,5*p*p))
             piece.rotation_euler=(p*16,p*8,delay*33+p*7)
-        pivot=ease(-5.6,.1,dt)
-        chase=ease(.05,2.5,dt)
-        angle=mix(-1.06 if put else -.72,-.54 if put else -.36,pivot)+chase*1.56
-        dist=mix(53,31,pivot)+chase*24
-        lift=mix(9 if put else 8,5 if put else 2.5,pivot)-chase*10
+        # Look down across the strike so the ball separates against grass.
+        pivot=ease(-1.45,.1,dt)
+        chase=ease(.28,1.5,dt)
+        angle=mix(-.42,-.16,pivot)+chase*.42
+        dist=mix(37,21,pivot)+chase*18
+        lift=mix(14,5,pivot)+chase*11
         offset=Vector((dist*sin(angle),-dist*cos(angle),lift))
-        place_camera(center+offset,center,55,.12*(1-ease(-2,0,dt)),.016-.06*chase,stop=.082)
+        place_camera(center+offset,center,55,.105*(1-ease(-1.3,0,dt)),.01,stop=.105)
+        horizon.location.x+=220
     return shot
 
 frames=list(map(int,os.environ['SHOTS'].split(',')))
-if min(frames)>=842:
+if min(frames)>=864:
     putting_green()
     bpy.data.objects["Late sun"].data.color=(1,.68,.38)
     bpy.data.objects["Late sun"].data.energy=12
@@ -212,14 +225,27 @@ if min(frames)>=842:
         putter=irons.build('putter')
     else:putter=obj('Dummy',None)
     pose=putt
-elif 356<=min(frames)<=435 or 637<=min(frames)<=705:
+elif 399<=min(frames)<=425 or 673<=min(frames)<=698:
     pose=approach_setup('iron' if min(frames)<500 else 'wedge')
 else:
     import drone
     pose=drone.shoot()
 for frame in frames:
-    pose(frame/10)
+    reveal=pose(frame/10)
     s.render.filepath=str(OUT/('r%04d.png'%frame))
     tic=time.time()
     bpy.ops.render.render(write_still=True)
+    if reveal and reveal[1]>0:
+        visible,opacity=reveal
+        for ob in visible: ob.hide_render=False
+        output=Path(s.render.filepath)
+        clean=output.with_suffix('.clean.png')
+        output.rename(clean)
+        actor=output.with_suffix('.actor.png')
+        s.render.filepath=str(actor)
+        bpy.ops.render.render(write_still=True)
+        subprocess.run(['ffmpeg','-loglevel','error','-y','-i',actor,'-i',clean,
+                        '-filter_complex',f'blend=all_opacity={opacity}',output],check=True)
+        clean.unlink()
+        actor.unlink()
     print('Frame',frame,'seconds',time.time()-tic,flush=True)
