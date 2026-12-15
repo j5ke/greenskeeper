@@ -26,85 +26,187 @@
   const shade=stage.querySelector('.cinema-shade');
   const stitches=memory.querySelector('svg');
   const label=memory.querySelector('span');
-  const last=479, perSheet=8;
+  const quality=stage.querySelector('.quality');
+  const status=stage.querySelector('.film-status');
+  const dataSaver=matchMedia('(prefers-reduced-data: reduce)');
+  const connection=window.navigator?.connection;
+  const last=299, perSheet=6;
   let top=0, span=0, progress=0, target=0, playing=false, raf=0, failed=false;
   let width=0, height=0, portrait=false, previous=0, direction=1;
+  let slow=false, slowRequests=0, waitingSince=0, visible=true;
+  let avc=!!(window.VideoDecoder && window.EncodedVideoChunk && location.protocol!=='file:');
   const sheets=new Map();
-  const pending=new Set();
+  const pending=new Map();
   let wanted=[];
-  let waitingSince=0;
+  let loadedScreens=false;
+  function loadScreens() {
+    if (loadedScreens) return;
+    for (const img of screens) img.src=img.dataset.src;
+    loadedScreens=true;
+  }
+  const auto=()=>quality.value==='auto';
+  const conserve=()=>dataSaver.matches || connection?.saveData ||
+    ['slow-2g','2g'].includes(connection?.effectiveType);
+  const lite=()=>quality.value==='lite' || (auto() && (slow || conserve()));
+  const pinned=()=>!failed && quality.value!=='off' && !reduced.matches && !(auto() && conserve());
 
   function schedule() {
-    if (!raf && !failed) raf=requestAnimationFrame(tick);
+    if (!raf && !failed && visible && (span || playing)) raf=requestAnimationFrame(tick);
   }
-  // Eight adjacent frames per request. Retain both sides of the playhead
-  // so a direction change can paint immediately without another seek.
+
+  // Each group is a closed GOP. Decode it forward once, then read the frames
+  // in either direction without asking the browser to seek a video.
+  async function decodeGroup(data,w,h) {
+    const view=new DataView(data);
+    const frames=[];
+    const decoder=new VideoDecoder({
+      output:frame=>frames.push(frame),
+      error:()=>{} // A decoder error also rejects flush().
+    });
+    try {
+      decoder.configure({codec:'avc1.640020',codedWidth:w,codedHeight:h});
+      let pos=4*perSheet;
+      for (let i=0;i<perSheet;i++) {
+        const size=view.getUint32(i*4);
+        decoder.decode(new EncodedVideoChunk({
+          type:i?'delta':'key',timestamp:Math.round(i*1e6/30),data:new Uint8Array(data,pos,size)
+        }));
+        pos+=size;
+      }
+      await decoder.flush();
+      if (frames.length!==perSheet) throw Error('Incomplete group');
+      return {frames,w,h,close:()=>frames.forEach(f=>f.close())};
+    } catch (err) {
+      frames.forEach(f=>f.close());
+      throw err;
+    } finally {
+      if (decoder.state!=='closed') decoder.close();
+    }
+  }
+
+  function clearBuffer() {
+    wanted=[];
+    for (const task of pending.values()) task.abort();
+    pending.clear();
+    for (const sheet of sheets.values()) sheet.close();
+    sheets.clear();
+    waitingSince=0;
+  }
+  function downgrade() {
+    slow=true;
+    status.textContent='Using the lightweight animation for this connection.';
+    // Keep the displayed frame while loading its replacement.
+    clearBuffer();
+    schedule();
+  }
+
+  async function load(id,task) {
+    const compact=lite();
+    const video=avc && !compact;
+    const [w,h]=portrait ? (compact?[360,720]:[640,1280]) : (compact?[640,360]:[1280,720]);
+    const ext=compact?'.webp':video?'.bin':'-hd.webp';
+    const url='images/flight/'+(portrait?'portrait':'wide')+'/'+String(id).padStart(2,'0')+ext;
+    const canFetch=location.protocol!=='file:' && (video || window.createImageBitmap);
+    if (!canFetch) {
+      const image=new Image();
+      image.decoding='async';
+      image.src=url;
+      await image.decode();
+      return {image,w,h,close(){}};
+    }
+    const start=performance.now();
+    const response=await fetch(url,{signal:task.signal});
+    if (!response.ok) throw Error('Missing film group');
+    const body=video ? await response.arrayBuffer() : await response.blob();
+    if (task.signal.aborted) return;
+    // Safari need not expose a connection estimate. Measure real transfers.
+    // Two slow groups or a single long stall are enough to switch tiers.
+    if (auto() && !compact) {
+      const elapsed=performance.now()-start;
+      slowRequests=elapsed>280 ? slowRequests+1 : 0;
+      if (slowRequests>=2 || elapsed>650) {downgrade();return}
+    }
+    if (video) {
+      try {return await decodeGroup(body,w,h)}
+      catch (err) {
+        if (task.signal.aborted) return;
+        avc=false;
+        return load(id,task);
+      }
+    }
+    const image=await createImageBitmap(body);
+    return {image,w,h,close:()=>image.close()};
+  }
+
   function pump() {
     for (const id of wanted) {
-      if (pending.size>=3 || failed) break;
+      if (pending.size>=2 || failed) break;
       if (pending.has(id) || sheets.has(id)) continue;
-      pending.add(id);
-      const url='images/tour/'+String(id).padStart(2,'0')+'.webp';
-      const load=()=>{
-        const image=new Image();
-        image.decoding='async';
-        image.src=url;
-        return image.decode().then(()=>image);
-      };
-      const decoded=window.createImageBitmap && location.protocol!=='file:'
-        ? fetch(url).then(res=>res.blob()).then(blob=>createImageBitmap(blob)).catch(load)
-        : load();
-      decoded.then(bitmap=>{
-        pending.delete(id);
-        if (wanted.includes(id)) sheets.set(id,bitmap);
-        else bitmap.close?.();
-        schedule();
-        pump();
+      const task=new AbortController();
+      pending.set(id,task);
+      const timer=setTimeout(()=>{
+        if (task.signal.aborted) return;
+        if (auto() && !lite()) downgrade();
+        else task.abort();
+      },auto() && !lite()?950:6000);
+      load(id,task).then(sheet=>{
+        if (!sheet) return;
+        if (pending.get(id)!==task || !wanted.includes(id)) sheet.close();
+        else sheets.set(id,sheet);
       }).catch(()=>{
-        pending.delete(id);
-        if (!wanted.includes(id)) return pump();
-        failed=true;
-        pause();
-        watch.hidden=true;
-        canvas.hidden=true;
-        layout();
+        if (pending.get(id)!==task || !wanted.includes(id)) return;
+        if (!lite()) {
+          quality.value='auto';
+          downgrade();
+        } else {
+          failed=true;
+          clearBuffer();
+          pause();
+          status.textContent='Animation unavailable. You can still explore the app.';
+          layout();
+        }
+      }).finally(()=>{
+        clearTimeout(timer);
+        if (pending.get(id)===task) {
+          pending.delete(id);
+          schedule();
+          pump();
+        }
       });
     }
   }
+
   function buffer(frame,goal) {
-    const id=Math.floor(frame/perSheet);
-    const dest=Math.floor(goal/perSheet);
+    const id=Math.floor(frame/perSheet), dest=Math.floor(goal/perSheet);
     const d=direction;
-    // As the roll stops, use empty lookahead slots for the return trip.
-    const ahead=id+3*d;
-    const turn=ahead>59 || ahead<0 ? [id-2*d,id-3*d] : [];
-    wanted=[...new Set([id,id+d,dest,id-d,id+2*d,ahead,...turn])]
-      .filter(i=>i>=0 && i<60);
-    for (const key of sheets.keys()) if (!wanted.includes(key)) {
-      sheets.get(key).close?.();
+    const limit=lite() || avc ? 4 : 3;
+    wanted=[...new Set([id,id+d,dest,id-d,id+2*d,id-2*d])]
+      .filter(i=>i>=0 && i<50).slice(0,limit);
+    for (const [key,task] of pending) if (!wanted.includes(key)) {
+      pending.delete(key);
+      task.abort();
+    }
+    for (const [key,sheet] of sheets) if (!wanted.includes(key)) {
+      sheet.close();
       sheets.delete(key);
     }
     pump();
   }
 
-  // The opening lens moves off-axis. Cancel that shift inside the portrait
-  // crop, then hold the ball on the optical axis for the entire climb.
-  function center(frame) {
-    const t=(frame<18?frame*2:frame<34?36+(frame-18)*15/16:
-      frame<70?51+(frame-34)*19/36:70+(frame-70)*.9)/12;
-    return frame>=80 ? .5 : .695-.16*ease(1,5,t)-.035*ease(5,7,t);
-  }
   function draw(frame,alpha) {
     const sheet=sheets.get(Math.floor(frame/perSheet));
     if (!sheet) return;
-    const reveal=portrait?ease(0,32,frame):1;
-    const h=Math.max(width*9/16,height*(.49+.51*reveal));
-    const w=h*16/9;
-    const desired=portrait ? .54-.04*ease(0,34,frame):center(frame);
-    const x=Math.max(width-w,Math.min(0,width*desired-w*center(frame)));
-    const y=h<height?height-h:(height-h)*(.416+.084*ease(0,35,frame));
+    const {w,h}=sheet;
+    const scale=Math.max(width/w,height/h);
+    const dw=w*scale, dh=h*scale;
+    const t=frame*1.6;
+    const x=(width-dw)*(portrait ? .5 : .695-.195*ease(0,40,t));
+    const y=portrait?(height-dh)*.5+height*.27*(1-ease(0,32,t)):
+      (height-dh)*(.416+.084*ease(0,35,t));
+    const local=frame%perSheet;
     ctx.globalAlpha=alpha;
-    ctx.drawImage(sheet,(frame%4)*960,(Math.floor(frame/4)%2)*540,960,540,x,y,w,h);
+    if (sheet.frames) ctx.drawImage(sheet.frames[local],0,0,w,h,x,y,dw,dh);
+    else ctx.drawImage(sheet.image,(local%3)*w,Math.floor(local/3)*h,w,h,x,y,dw,dh);
   }
   // Pulse once where each flight lands. The marks shrink back into the
   // tracked ball before it leaves, in either direction of travel.
@@ -114,7 +216,7 @@
       if (!u || u===1) continue;
       // Screen-space offsets in the 960x540 master. On the approach
       // the camera leads the ball so the cup stays in view.
-      const scale=Math.max(width/960,height/540);
+      const scale=portrait ? Math.max(width/480,height/960) : Math.max(width/960,height/540);
       const r=Math.max(11,scale*10);
       const lead=hit===195;
       const x=width/2+(lead ? -5+3*u : 0)*scale;
@@ -132,7 +234,7 @@
   function paint(p) {
     progress=p;
     const sample=p*last;
-    const frame=sample/2;
+    const frame=sample*.8;
     const end=frame>=236;
     const active=frame>1 && !end;
     const enter=ease(0,14,frame), finish=ease(226,238,frame);
@@ -180,7 +282,7 @@
     raf=0;
     const dt=previous?Math.min(50,now-previous):16;
     previous=now;
-    if (!span && !playing) return;
+    if (!visible || document.hidden || (!span && !playing)) return;
     if (playing) target=Math.min(1,progress+dt/10000);
     const diff=target-progress;
     if (diff) direction=Math.sign(diff);
@@ -189,6 +291,14 @@
     // across most of the film or when a slow request has already stalled us.
     if (!playing && (Math.abs(diff)>.48 || (waitingSince && now-waitingSince>100))) p=target;
     const sample=p*last;
+    if (!p && !playing) {
+      canvas.style.visibility='hidden';
+      paint(0);
+      previous=0;
+      clearBuffer();
+      return;
+    }
+    if (sample>34 && sample<252) loadScreens();
     buffer(sample,target*last);
     if (!sheets.has(Math.floor(sample/perSheet))) {
       if (!waitingSince) waitingSince=now;
@@ -196,26 +306,7 @@
       return; // the decode callback wakes this loop
     }
     waitingSince=0;
-    const base=Math.floor(sample);
-    if (portrait && sample<34) {
-      ctx.globalAlpha=1;
-      ctx.fillStyle='#0c1c13';
-      ctx.fillRect(0,0,width,height);
-    }
-    canvas.style.visibility='visible';
-    draw(base,1);
-    if (sample>base) draw(base+1,sample-base);
-    if (portrait && sample<40) {
-      const edge=height*.51*(1-ease(0,32,base));
-      const feather=ctx.createLinearGradient(0,edge+1,0,edge+height*.23);
-      feather.addColorStop(0,'#0c1c13');
-      feather.addColorStop(1,'rgba(12,28,19,0)');
-      ctx.globalAlpha=1-ease(32,40,sample);
-      ctx.fillStyle=feather;
-      ctx.fillRect(0,0,width,edge+height*.23);
-      ctx.globalAlpha=1;
-    }
-    landing(sample/2);
+    renderSample(sample);
     paint(p);
     if (playing) {
       if (span) window.scrollTo({top:top+p*span,behavior:'instant'});
@@ -224,32 +315,68 @@
     if (playing || p!==target) schedule();
     else previous=0;
   }
+  function renderSample(sample) {
+    const base=Math.floor(sample);
+    if (portrait && sample<22) {
+      ctx.globalAlpha=1;
+      ctx.fillStyle='#0c1c13';
+      ctx.fillRect(0,0,width,height);
+    }
+    canvas.style.visibility='visible';
+    draw(base,1);
+    if (sample>base) draw(base+1,sample-base);
+    if (portrait && sample<25) {
+      const edge=height*.27*(1-ease(0,32,base*1.6));
+      const feather=ctx.createLinearGradient(0,edge+1,0,edge+height*.23);
+      feather.addColorStop(0,'#0c1c13');
+      feather.addColorStop(1,'rgba(12,28,19,0)');
+      ctx.globalAlpha=1-ease(32,40,sample*1.6);
+      ctx.fillStyle=feather;
+      ctx.fillRect(0,0,width,edge+height*.23);
+      ctx.globalAlpha=1;
+    }
+    landing(sample*.8);
+  }
   function sync(event) {
     if (playing || !span || failed) return;
     const next=clamp((scrollY-top)/span);
+    if (scrollY>=top+span+height || scrollY+height<=top) return;
     if (event && next===progress && next===target) return;
     target=next;
     schedule();
   }
   function layout() {
-    root.classList.toggle('scrub',!reduced.matches && !failed);
+    const before=portrait;
+    root.classList.toggle('scrub',pinned());
     top=root.getBoundingClientRect().top+scrollY;
     height=stage.offsetHeight;
     width=stage.offsetWidth;
     portrait=width/height<=.92;
-    const scale=Math.min(window.devicePixelRatio||1.0,1600/width,1600/height);
-    canvas.width=Math.round(width*scale);
-    canvas.height=Math.round(height*scale);
-    ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
-    span=reduced.matches || failed ? 0 : Math.max(0,root.offsetHeight-height);
+    if (before!==portrait) clearBuffer();
+    const scale=Math.min(window.devicePixelRatio||1,1280/width,1280/height);
+    const w=Math.round(width*scale),h=Math.round(height*scale);
+    if (canvas.width!==w || canvas.height!==h) {
+      canvas.width=w;
+      canvas.height=h;
+      canvas.style.visibility='hidden';
+    }
+    ctx.setTransform(w/width,0,0,h/height,0,0);
+    // ResizeObserver fires before paint. Restore the current frame immediately
+    // so collapsing mobile browser chrome never reveals the opening poster.
+    if (progress && sheets.has(Math.floor(progress*last/perSheet))) {
+      renderSample(progress*last);
+      paint(progress);
+    }
+    span=pinned()?Math.max(0,root.offsetHeight-height):0;
+    watch.hidden=failed || quality.value==='off';
     if (!span && !playing) {
       cancelAnimationFrame(raf);
       raf=0;
+      clearBuffer();
       canvas.style.visibility='hidden';
       target=0;
       paint(0);
-    }
-    else if (playing) schedule();
+    } else if (playing) schedule();
     else sync();
   }
   function pause() {
@@ -258,7 +385,7 @@
     toggle.textContent='Play';
   }
   function play() {
-    if (playing || failed) return;
+    if (playing || failed || quality.value==='off') return;
     if (progress>=.99 || progress<.01) progress=0;
     playing=true;
     previous=0;
@@ -268,10 +395,18 @@
   toggle.textContent="Play";
   watch.onclick=play;
   toggle.onclick=()=>playing?pause():play();
-  controls.querySelector('.close').onclick=()=>{
+  function skip() {
     pause();
-    document.querySelector('#your-game').scrollIntoView({behavior:'instant'});
+    const destination=document.querySelector('#your-game');
+    destination.focus({preventScroll:true});
+    destination.scrollIntoView({behavior:'instant'});
     sync();
+  }
+  controls.querySelector('.close').onclick=skip;
+  stage.querySelector('.explore').onclick=event=>{
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    skip();
   };
   function interrupt() { if (playing) pause() }
   for (const type of ['wheel','touchstart','pointerdown']) {
@@ -283,12 +418,36 @@
     if (['Escape','PageUp','PageDown','Home','End','ArrowUp','ArrowDown'].includes(e.key) ||
         (e.key===' ' && e.target===document.body)) interrupt();
   });
-  document.addEventListener('visibilitychange',()=>{if(document.hidden) interrupt()});
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden) {interrupt();clearBuffer()}
+    else sync();
+  });
   document.querySelectorAll('a[href^="#"]').forEach(a=>a.addEventListener('click',interrupt));
   window.addEventListener('scroll',sync,{passive:true});
   new ResizeObserver(layout).observe(stage);
-  new IntersectionObserver(([entry])=>{if(!entry.isIntersecting) interrupt()}).observe(stage);
-  reduced.addEventListener('change',()=>{pause();layout()});
-  watch.hidden=false;
+  new IntersectionObserver(([entry])=>{
+    visible=entry.isIntersecting;
+    if (!visible) {interrupt();clearBuffer()}
+    else sync();
+  }).observe(stage);
+  function preferences() {
+    const inTour=span && scrollY>=top && scrollY<=top+span;
+    pause();
+    clearBuffer();
+    slow=false;
+    slowRequests=0;
+    status.textContent='';
+    layout();
+    if (inTour && !span) window.scrollTo({top,behavior:'instant'});
+  }
+  quality.hidden=false;
+  quality.onchange=preferences;
+  reduced.addEventListener('change',preferences);
+  dataSaver.addEventListener('change',preferences);
+  let saving=conserve();
+  connection?.addEventListener?.('change',()=>{
+    if (auto() && saving!==conserve()) preferences();
+    saving=conserve();
+  });
   layout();
 })();

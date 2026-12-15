@@ -15,13 +15,13 @@ Articles render as complete HTML without JavaScript, with unique titles/descript
 
 ## Play the 18th
 
-The ten-second film occupies three viewport heights of native scroll. Both directions and the optional Play button use the same canvas and 480 samples. Memories, Badge Studio and Stats use the original 24 fps cue clock in `templates/home.html`. Reduced motion keeps the static hero until explicit playback.
+The ten-second film follows three viewport heights of native scroll in either direction. Play uses the same 300 rendered frames at 30 fps. The player blends adjacent frames while scrolling and maps app previews to the original 24 fps cue clock.
 
-- Open `index.html` directly or serve the directory. The browser uses `images/tour/00.webp` through `59.webp`. Each sheet holds eight frames in a four by two grid. The MP4 is an offline review copy without the HTML overlays.
-- `assets/story.js` requests up to three sheets concurrently, prioritizes the next sample and keeps a small reverse buffer. The camera, portrait crop, phone, score and final badge all follow the displayed frame.
-- Run `bash scripts/cinema/render-short.sh` on macOS with Blender 5.3, sips, cwebp, Python 3 and FFmpeg. Set BLENDER and BLENDER_PYTHON if needed. Set GK_WORK to an absolute scratch directory to retain the PNG masters. Keep the original `images/launch` sequence for the macro lens match. Regenerate it with `bash scripts/cinema/render.sh` if necessary.
-- `launch.py` renders samples 0–79 directly at subframe times. `flyover.py` renders the chase and aerial samples 80–479. `sky.py` uses Blender’s bundled NumPy to composite the solar disc, occlusion and atmospheric depth. `short-film.py` emits the sheets and MP4.
-- Run `npm test` and `python3 -m unittest discover -s tests`. Run `python3 scripts/package_site.py` to build the public site in `_site`. The long-form source sequences and the review film stay out of that build.
+- Serve the site over HTTP for local testing. The first view uses only the matching poster. Scrolling or pressing Play loads independent six-frame groups from `images/flight/portrait` (640 × 1280) or `images/flight/wide` (1280 × 720).
+- Each .bin has six big-endian 32-bit lengths followed by the corresponding H.264 Annex B access units. Browsers without a compatible decoder use 3 × 2 HD WebP sheets. The player keeps at most four groups and two requests in flight.
+- Auto switches to Lite on slow transfers. Lite uses 360 × 720 or 640 × 360 WebP frames. Reduced motion, data saving and 2G start with a static hero and optional Play. Off removes the extra scroll distance and disables playback.
+- Run `bash scripts/cinema/render-retina.sh` on macOS with Blender 5.3, sips, cwebp and FFmpeg. Override BLENDER and BLENDER_PYTHON as needed. Set GK_WORK to an absolute scratch directory to resume interrupted renders. Start with a fresh directory after camera changes. The older tour and MP4 are historical references excluded from the site build.
+- Run `npm test`, `python3 -m unittest discover -s tests` and `python3 scripts/package_site.py` to verify and package the public site in `_site`.
 
 ## GitHub Pages setup
 

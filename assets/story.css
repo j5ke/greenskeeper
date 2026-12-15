@@ -6,11 +6,11 @@
 .landing .nav {border-bottom:1px solid #fff4;height:clamp(82px,11svh,110px)}
 .landing .nav .small {background:#fffcf210;border-color:#fff9;color:white;backdrop-filter:blur(12px)}
 .landing .nav .small:hover {background:var(--ivory);color:#12261b}
-.brand img {border-radius:23%}
+.landing>header .brand img {filter:brightness(0) invert(1)}
 .stage {
   height:89vh;height:89svh;min-height:530px;
   position:relative;overflow:hidden;isolation:isolate;
-  color:var(--ivory);background:#0c1c13 url(../images/address.webp) 69.5% 41.6%/cover;
+  color:var(--ivory);background:#0c1c13 url(../images/flight/wide/poster.webp) 69.5% 41.6%/cover no-repeat;
 }
 .stage canvas,.cinema-shade,.stage::after {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .stage::after {
@@ -72,7 +72,7 @@
 }
 @media(max-aspect-ratio:92/100) {
   .landing {--rail:5.5vw}
-  .stage {height:93svh;min-height:650px;background-position:87% bottom;background-size:auto 49%;background-repeat:no-repeat}
+  .stage {height:100svh;height:100dvh;min-height:650px;background-image:url(../images/flight/portrait/poster.webp);background-position:center calc(50% + 27dvh)}
   .intro {top:max(125px,17%);transform:none;max-width:89vw}
   .stage h1 {font-size:min(12.7vw,7.7svh)}
   .stage p {max-width:min(86vw,24em);font-size:clamp(15px,2.6vw,19px);margin-top:16px}
@@ -168,4 +168,40 @@
 }
 @media(max-aspect-ratio:92/100) {
   .stage::before {background:linear-gradient(#071d14e8,#071d14bf 53%,#071d146b)}
+}
+
+.quality {
+  color:inherit;background:#05150e73;border:1px solid #fff7;border-radius:30px;
+  font:inherit;font-size:13px;padding:0 10px;min-height:42px;cursor:pointer;
+  color-scheme:dark;margin-left:auto;margin-right:20px;
+}
+.film-status {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:540px) {
+  .quality {font-size:12px;min-height:40px;margin-right:12px;padding:0 6px}
+  .score span:first-child {display:none}
+  .controls button {padding:11px 14px;font-size:13px}
+}
+@media(max-width:380px) {
+  .score span:nth-child(2) {display:none}
+  .score .yardage {border:0;padding:0}
+}
+@media(max-width:330px) {
+  .score {display:none}
+  .quality {margin-right:0}
+}
+
+/* Keep three stable screens of travel as Safari retracts its toolbar. */
+@supports (height:100dvh) {
+  .round.scrub {height:calc(300svh + 100dvh)}
+  .scrub .stage {height:100dvh}
+}
+html:has(body.landing),.round {background-color:#0c1c13}
+.landing>header.wrap {top:env(safe-area-inset-top,0px)}
+.landing .scorebar {bottom:max(3.5svh,calc(env(safe-area-inset-bottom,0px) + 10px))}
+.landing .download-icon {
+  display:block;margin:0 auto 20px;border-radius:22%;
+  box-shadow:0 5px 12px #103f3021;
+}
+@media (orientation:landscape) and (pointer:coarse) {
+  .landing {--rail:max(6vw,env(safe-area-inset-left),env(safe-area-inset-right))}
 }

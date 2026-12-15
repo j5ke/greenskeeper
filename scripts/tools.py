@@ -64,7 +64,7 @@ def build_tools(output, root, config, page):
         (folder/'index.html').write_text(add_assets(page(content['title'], desc, intro, config, f'tools/{slug}/', '../../', schema={'@type': 'WebApplication' if slug != 'golf-swing-analyzer' else 'WebPage', 'name': content['heading'], 'description': desc, 'url': config['url']+f'/tools/{slug}/', **({'applicationCategory': 'SportsApplication', 'operatingSystem': 'Any', 'isAccessibleForFree': True, 'offers': {'@type': 'Offer', 'price': '0', 'priceCurrency': 'USD'}} if slug != 'golf-swing-analyzer' else {})}), '../../', interactive=True))
 
 def cta(config, prefix):
-    return f'<aside class="tools-app-cta"><img src="{prefix}images/greenskeeper-logo.png" width="54" height="54" alt=""><div><span class="eyebrow">FROM SOMEDAY TO PLAYED IT</span><h2>Keep the places.<br>Keep the feeling.</h2><p>Your played courses, your next-trip bucket list, and the memories in between. Together in Greenskeeper for iPhone.</p></div><a class="button" href="{config["app_store_url"]}">Get Greenskeeper ↗</a></aside>'
+    return f'<aside class="tools-app-cta"><img src="{prefix}images/greenskeeper-ios.png" width="54" height="54" alt=""><div><span class="eyebrow">FROM SOMEDAY TO PLAYED IT</span><h2>Keep the places.<br>Keep the feeling.</h2><p>Your played courses, your next-trip bucket list, and the memories in between. Together in Greenskeeper for iPhone.</p></div><a class="button" href="{config["app_store_url"]}">Get Greenskeeper ↗</a></aside>'
 
 def add_assets(html, prefix, interactive=False):
     assets = f'<link rel="stylesheet" href="{prefix}assets/tools.css">'

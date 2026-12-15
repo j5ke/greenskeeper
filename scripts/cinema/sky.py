@@ -6,7 +6,9 @@ from math import tan, radians, sin,cos
 
 ROOT=Path(__file__).resolve().parents[2]
 WORK=Path(os.environ["GK_WORK"])
-W,H=960,540
+HD=os.getenv("GK_HD")=="1"
+W,H=(1280,1280) if HD else (960,540)
+aspect=W/H
 Y,X=np.ogrid[:H,:W]
 x=X.astype('f')/W
 y=Y.astype('f')/H
@@ -15,12 +17,12 @@ def ease(a,b,v):
     return t*t*(3-2*t)
 
 def read(p):
-    data=subprocess.check_output(['ffmpeg','-v','error','-i',p,'-vf','scale=960:540','-pix_fmt','rgba','-f','rawvideo','-'])
+    data=subprocess.check_output(['ffmpeg','-v','error','-i',p,'-vf',f'scale={W}:{H}','-pix_fmt','rgba','-f','rawvideo','-'])
     return np.frombuffer(data,'uint8').reshape(H,W,4).astype('f')/255
 
 def write(p,rgb):
     data=np.rint(np.clip(rgb,0,1)*255).astype('uint8')
-    subprocess.run(['ffmpeg','-y','-v','error','-f','rawvideo','-pix_fmt','rgb24','-s','960x540',
+    subprocess.run(['ffmpeg','-y','-v','error','-f','rawvideo','-pix_fmt','rgb24','-s',f'{W}x{H}',
                     '-i','-','-frames:v','1',p],input=data.tobytes(),check=True)
 
 def blur(im,r):
@@ -33,16 +35,16 @@ def blur(im,r):
     return im
 
 def chase(frame):
-    n=frame/2-64
+    n=frame*(.8 if HD else .5)-64
     img=read(WORK/f'c{frame:03}.png')
     rgb=img[:,:,:3]
     el=radians(-4.4+76*ease(-13,22,n))
-    cy=.5-.082*(1-ease(-17,8,n))*16/9
+    cy=.5-.082*(1-ease(-17,8,n))*aspect
     az=-.15*ease(-4,42,n)
-    horizon=cy-tan(el)*38/36*16/9
+    horizon=cy-tan(el)*38/36*aspect
     # Track the same sun in world space until the camera pitches it out of view.
     sx=.548-az
-    sy=cy-tan(el+radians(4.85))*38/36*16/9
+    sy=cy-tan(el+radians(4.85))*38/36*aspect
     distance=.242*(181/.242)**ease(-24,17,n)
     radius=((.021335/(distance*36/38))**4+.0065**4)**.25
     screen=np.hypot(x-.5,(y-cy)*H/W)
@@ -54,7 +56,7 @@ def chase(frame):
     tint=np.array([1,.68,.355],'f')
     lift=np.clip((horizon-y)*1.75,0,1)
     sky=tint[None,None,:]*(1-lift[...,None])+np.array([.235,.33,.45],'f')*lift[...,None]
-    clouds=plate[np.clip(((y-horizon+.62)*230).astype(int),0,165),((.33+x*.29)*W).astype(int)]
+    clouds=plate[np.clip((((y-horizon)*16/(9*aspect)+.62)*230*W/960).astype(int),0,165*W//960),((.456+x*.235)*W).astype(int)]
     sky=sky*(.54+.59*clouds)
     warm=1-ease(-6,18,n)
     rgb=rgb*(1-warm*np.array([.07,.36,.51],'f'))
@@ -65,20 +67,21 @@ def chase(frame):
     bg=sky*(1-skyMix)+rgb*skyMix
     # Keep the silhouette crisp while the far shore comes through focus.
     ball=img[:,:,:3]*(1-warm*np.array([0,.06,.16],'f'))
-    if n < -9:
+    if n < -9 and (not HD or frame<63):
         # Register the macro lens to the tracking lens. Resample the printed
         # surface inside ONE silhouette so the dimples keep rotating.
-        index=frame-1
-        old=read(ROOT/f'images/launch/{index:03}.webp')[:,:,:3]
+        index=79+(frame*1.6-80)*.9 if HD else frame-1
+        path=WORK/f'm{frame:03}.png' if HD else ROOT/f'images/launch/{index:03}.webp'
+        old=read(path)[:,:,:3]
         t=index/12
         ox=.535-.035*ease(5,7,t)
-        oy=.5+16/9*(-.027-.103*ease(5.2,8.4,t))
+        oy=.5+aspect*(-.027-.103*ease(5.2,8.4,t))
         dist=36+6*ease(5,8,t)+max(0,t-7.3)**3*4.2
         size=2.1335*62/36/dist
         ratio=(size-.003)/radius
         oldBall=old[np.rint(np.clip((oy+(y-cy)*ratio)*H,0,H-1)).astype(int),
                     np.rint(np.clip((ox+(x-.5)*ratio)*W,0,W-1)).astype(int)]
-        mix=ease(-17,-9,n)
+        mix=ease(-19,-14,n) if HD else ease(-17,-9,n)
         ball=oldBall*(1-mix)+ball*mix
         if n<-16:
             # Fill behind the receding outline from the defocused plate.
@@ -88,7 +91,7 @@ def chase(frame):
                          np.clip((ox+(x-.5)*outer)*W,0,W-1).astype(int)]
             bg=backdrop*(1-a)+bg*a
     if n < -4:
-        bg=blur(bg,round(10*ease(-24,-18,n)*(1-ease(-22,-4,n))))
+        bg=blur(bg,round(W/96*ease(-24,-18,n)*(1-ease(-22,-4,n))))
     backlight=ease(-22,-15,n)*(1-ease(-10,0,n))
     ball*=1-.46*backlight*ease(0,.055,r)[...,None]
     bg=bg*mask[...,None]+ball*(1-mask[...,None])

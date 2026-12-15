@@ -9,7 +9,7 @@ if output.exists():
 build(output=output)
 for folder in ('assets', 'images'):
     # Keep the original long-form masters in the repository for re-edits.
-    exclude = ('round', 'launch', 'hole-18.mp4') if folder == 'images' else ('round.js',)
+    exclude = ('round', 'launch', 'tour', 'greenskeeper-logo.png', 'hole-18.mp4', '*.part') if folder == 'images' else ('round.js',)
     shutil.copytree(ROOT / folder, output / folder, ignore=shutil.ignore_patterns(*exclude))
 for name in ('privacy.html', 'terms.html', 'support.html', 'CNAME'):
     if (ROOT / name).exists():

@@ -98,12 +98,12 @@ test('scrubbing backwards reproduces the same canvas commands without unbalanced
   assert.deepEqual(samples.reverse().map(trace),forward.reverse());
 });
 
-test('scroll, decoding, crop, chapters and replay share the same reversible timeline',async()=>{
+function player(){
   const events={}, nodes=new Map(), classes=new Set(), queue=[], decoding=new Map(), draws=[];
   let observer, now=0;
   function find(selector) {
     if(!nodes.has(selector)) nodes.set(selector,{
-      querySelector:find,style:{setProperty(){}},hidden:false,
+      querySelector:find,dataset:{},value:"auto",style:{setProperty(){}},hidden:false,
       focus(){document.activeElement=this},
       classList:{toggle(name,on){if(on)classes.add(name);else classes.delete(name)}}
     });
@@ -118,15 +118,17 @@ test('scroll, decoding, crop, chapters and replay share the same reversible time
     setTransform(){},fillRect(){},beginPath(){},arc(){},stroke(){},createLinearGradient(){return {addColorStop(){}}},
     drawImage(img,x,y,w,h,dx,dy,dw,dh) {
       assert.ok(dx<=1e-6 && dx+dw>=389.99);
-      draws.push({frame:8*Number(img.src.slice(-7,-5))+x/960+y/540*4,dx,dw});
+      draws.push({frame:6*Number(img.src.split('/').at(-1).slice(0,2))+x/w+y/h*3,dx,dw,w});
     }
   });
-  const media={matches:false,addEventListener(type,fn){events.motion=fn}};
+  const media={};
+  for (const name of ['motion','data']) media[name]={matches:false,addEventListener(type,fn){events[name]=fn}};
   const env={
+    AbortController,setTimeout,clearTimeout,location:{protocol:'file:'},
     Image:class{decode(){return new Promise(resolve=>decoding.set(this.src,resolve))}},
     document,cancelAnimationFrame(){queue.length=0},requestAnimationFrame(fn){queue.push(fn);return 1},
     scrollY:0,scrollTo({top}){env.scrollY=top},addEventListener:document.addEventListener,
-    matchMedia:()=>media,ResizeObserver:class{observe(){}},
+    matchMedia:q=>q.includes('motion')?media.motion:media.data,ResizeObserver:class{observe(){}},
     IntersectionObserver:class {constructor(fn){observer=fn}observe(){}}
   };
   const stage=find('.stage'),root=find('.round');
@@ -151,37 +153,59 @@ test('scroll, decoding, crop, chapters and replay share the same reversible time
     }
     assert.equal(queue.length+decoding.size,0);
   }
-  function scroll(frame){env.scrollY=frame/479*2532;events.scroll()}
+  function scroll(frame){env.scrollY=frame/299*2532;events.scroll()}
+  return {env,find,classes,scroll,settle,draws,events,step,media,watch,chapters,stage,observer,decoding};
+}
+
+test('scroll, decoding, crop, chapters and replay share the same reversible timeline',async()=>{
+  const {env,find,classes,scroll,settle,draws,events,step,media,watch,chapters,stage,observer,decoding}=player();
   step();
+  assert.equal(decoding.size,0);
   scroll(242);step();
   scroll(0);await settle();
-  assert.equal(draws.at(-1).frame,0);
-  for(const frame of [44,66,90,110,130,180,280,360,280,180,130,110,90,66,44]){
+  assert.equal(find('canvas').style.visibility,'hidden');
+  for(const frame of [28,42,57,68,82,112,175,225,175,112,82,68,57,42,28]){
     scroll(frame);await settle();
     const {frame:rendered,dx,dw}=draws.at(-1);
     assert.ok(Math.abs(rendered-frame)<=1);
     if(frame>=80) assert.ok(Math.abs(dx+.5*dw-195)<.5);
-    if(frame>=180)assert.equal(chapters[[180,280,360].indexOf(frame)].style.opacity,1);
+    if(frame>=112)assert.equal(chapters[[112,175,225].indexOf(frame)].style.opacity,1);
   }
   find('.toggle').onclick();step();
   assert.equal(find('.toggle').textContent,'Pause');
   events.wheel({target:stage});
   assert.equal(find('.toggle').textContent,'Play');
-  scroll(479);await settle();
+  scroll(299);await settle();
   assert.equal(find('.memory').hidden,false);
   assert.equal(find('.yardage').textContent,'Birdie');
   watch.onclick();step();
   observer([{isIntersecting:false}]);
   assert.equal(find('.toggle').textContent,'Play');
-  media.matches=true;
+  media.motion.matches=true;
   events.motion();
   assert.equal(classes.has('scrub'),false);
   assert.equal(find('.intro').inert,false);
 });
 
+test('offscreen and skipped films do not start queued transfers',async()=>{
+  const {find,scroll,observer,step,decoding,env}=player();
+  step();
+  scroll(190);
+  observer([{isIntersecting:false}]);
+  step();
+  assert.equal(decoding.size,0);
+  observer([{isIntersecting:true}]);
+  find('#your-game').scrollIntoView=()=>{env.scrollY=3376};
+  find('.explore').onclick({preventDefault(){}});
+  observer([{isIntersecting:false}]);
+  step();
+  assert.equal(decoding.size,0);
+  assert.equal(env.document.activeElement,find('#your-game'));
+});
+
 test('a direct route to the app remains available above the short tour',()=>{
   const html=readFileSync('templates/home.html','utf8');
-  assert.match(html,/<canvas width="960" height="540"/);
+  assert.match(html,/<canvas width="1280" height="720"/);
   assert.match(html,/href="#your-game".*Explore the app/);
   assert.match(readFileSync('assets/story.css','utf8'),/height:400svh/);
 });
@@ -232,11 +256,69 @@ test('iron shots leave the face continuously and stay close through the finish',
   }
 });
 
-test('the compact film contains 480 frames in 60 four-by-two WebP sheets',()=>{
-  for(let i=0;i<60;i++){
-    const sheet=readFileSync('images/tour/'+String(i).padStart(2,'0')+'.webp');
-    assert.equal(sheet.toString('ascii',8,16),'WEBPVP8 ');
-    assert.equal(sheet.readUInt16LE(26)&0x3fff,3840);
-    assert.equal(sheet.readUInt16LE(28)&0x3fff,1080);
+test('slow transfers, decoder errors, data saving and off all have safe fallbacks',async()=>{
+  const {env,find,classes,scroll,settle,draws,events,step,media}=player();
+  const quality=find('.quality');
+  const urls=[];
+  let time=0;
+  env.location.protocol='https:';
+  env.performance={now:()=>time};
+  env.fetch=async(url)=>{
+    urls.push(url);
+    time+=700;
+    return {ok:true,blob:async()=>url};
+  };
+  env.createImageBitmap=async src=>({src,close(){}});
+  await settle();
+  assert.deepEqual(urls,[]);
+  scroll(15);await settle();
+  assert.ok(urls[0].endsWith('-hd.webp'));
+  assert.ok(urls.at(-1).endsWith('00.webp')||/\/\d\d\.webp$/.test(urls.at(-1)));
+  assert.equal(draws.at(-1).w,360);
+  assert.equal(classes.has('scrub'),true);
+  const n=urls.length;
+  quality.value='off';quality.onchange();
+  scroll(90);await settle();
+  assert.equal(urls.length,n);
+  assert.equal(find('.watch').hidden,true);
+  assert.equal(classes.has('scrub'),false);
+  quality.value='auto';
+  media.data.matches=true;
+  events.data();
+  await settle();
+  assert.equal(classes.has('scrub'),false);
+  find('.watch').onclick();
+  step(); await new Promise(resolve=>setImmediate(resolve));
+  assert.match(urls.at(-1),/\/\d\d\.webp$/);
+  media.data.matches=false;
+  env.fetch=async()=>({ok:false});
+  events.data();
+  scroll(60);await settle();
+  assert.equal(find('.watch').hidden,true);
+  assert.equal(classes.has('scrub'),false);
+  assert.equal(find('.intro').inert,false);
+});
+
+test('compact mobile and desktop frames and independently seekable HD segments',()=>{
+  for(const gate of ['portrait','wide']) {
+    for(let i=0;i<50;i++) {
+      const base='images/flight/'+gate+'/'+String(i).padStart(2,'0');
+      for(const hd of [false,true]) {
+        const sheet=readFileSync(base+(hd?'-hd':'')+'.webp');
+        assert.equal(sheet.toString('ascii',8,16),'WEBPVP8 ');
+        const expected=gate==='portrait'?(hd?[640,1280]:[360,720]):(hd?[1280,720]:[640,360]);
+        assert.equal(sheet.readUInt16LE(26)&0x3fff,expected[0]*3);
+        assert.equal(sheet.readUInt16LE(28)&0x3fff,expected[1]*2);
+      }
+      const data=readFileSync(base+'.bin');
+      let offset=24;
+      for(let j=0;j<6;j++) {
+        assert.equal(data.readUInt32BE(offset),1);
+        assert.equal(data[offset+4],9);
+        if(!j) assert.equal(data.toString('hex',10+offset,14+offset),'67640020');
+        offset+=data.readUInt32BE(j*4);
+      }
+      assert.equal(offset,data.length);
+    }
   }
 });

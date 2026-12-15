@@ -88,3 +88,10 @@ h1 em,h2 em {color:#346449}
   html {scroll-behavior:auto}
   .post-art img {transition:none}
 }
+
+.brand img {border-radius:0;object-fit:contain}
+@media(max-width:800px) {
+  .footer {padding:30px 0 18px;gap:18px}
+  .footer-links {gap:12px 18px}
+  .copyright {padding-bottom:max(20px,env(safe-area-inset-bottom,0px))}
+}

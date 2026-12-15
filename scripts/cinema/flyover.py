@@ -90,7 +90,7 @@ def expose(n):
         pos=path(i,n-q*[19,16,14,11][i])
         point.co=(*pos,1)
         point.radius=(1-q)**1.15
-for sample in map(int,os.environ['SHOTS'].split(',')):
+for sample in map(int,filter(None,os.environ.get('SHOTS','').split(','))):
     n=sample/2-64
     expose(n)
     s.render.film_transparent=n<5
