@@ -103,6 +103,17 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(text.count('apps.apple.com'),1)
         self.assertGreater(text.index('apps.apple.com'),text.index('class="article-cta"'))
         self.assertIn('BlogPosting',text)
+    def test_link_card(self):
+        html = build.page('Page', 'Description', '', {'url':'https://getgreenskeeper.com', 'app_store_url':'#'})
+        head = html.split('</head>')[0]
+        self.assertEqual(head.count('https://getgreenskeeper.com/images/greenskeeper-coast.jpg'), 2)
+        self.assertIn('name="twitter:card" content="summary_large_image"', head)
+        self.assertIn('property="og:image:width" content="1200"', head)
+        self.assertIn('property="og:image:height" content="600"', head)
+        self.assertIn('name="twitter:image:alt"', head)
+        self.assertIn('property="og:image:alt"', head)
+        self.assertNotIn('canvas-preview.png', head)
+
     def test_homepage_uses_real_badge_collection(self):
         build.build(self.root)
         source=(self.root/'index.html').read_text()

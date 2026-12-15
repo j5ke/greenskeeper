@@ -97,13 +97,27 @@ def page(title, description, body, config, path='', prefix='', schema=None, jour
     viewport = '' if path else ',viewport-fit=cover'
     if not path:
         meta += '<meta name="theme-color" content="#0c1c13">'
-    social_image = base+'/images/canvas-preview.png'
-    meta += f'<meta property="og:image" content="{esc(social_image)}"><meta property="og:image:alt" content="Greenskeeper golf course collection"><meta name="twitter:title" content="{esc(title)}"><meta name="twitter:description" content="{esc(description)}"><meta name="twitter:image" content="{esc(social_image)}"><meta name="robots" content="index,follow,max-image-preview:large">'
+    social_image = esc(base+'/images/greenskeeper-coast.jpg')
+    social_title = esc(title if path else 'Greenskeeper — Your golf memory book')
+    social_description = esc(description if path else 'Save your favorite rounds, collect course badges, and plan where to play next on iPhone.')
+    social_alt = 'Greenskeeper. Your golf story, beautifully kept. A sunlit green above the Pacific Ocean.'
+    meta += (
+        f'<meta property="og:image" content="{social_image}">'
+        '<meta property="og:image:type" content="image/jpeg">'
+        '<meta property="og:image:width" content="1200"><meta property="og:image:height" content="600">'
+        f'<meta property="og:image:alt" content="{social_alt}">'
+        '<meta name="twitter:card" content="summary_large_image">'
+        f'<meta name="twitter:title" content="{social_title}">'
+        f'<meta name="twitter:description" content="{social_description}">'
+        f'<meta name="twitter:image" content="{social_image}">'
+        f'<meta name="twitter:image:alt" content="{social_alt}">'
+        '<meta name="robots" content="index,follow,max-image-preview:large">'
+    )
     if not path:
         meta += '<link rel="preload" as="image" href="images/flight/portrait/poster.webp" media="(max-aspect-ratio:92/100)"><link rel="preload" as="image" href="images/flight/wide/poster.webp" media="(aspect-ratio > 92/100)"><link rel="stylesheet" href="assets/story.css?v=3">'
     download_nav = '' if article else f'<a class="button small" href="{esc(config["app_store_url"])}">Get the app <span aria-hidden="true">↗</span></a>'
     return f'''<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1{viewport}"><title>{esc(title)}</title><meta name="description" content="{esc(description)}">{meta}<meta property="og:title" content="{esc(title)}"><meta property="og:description" content="{esc(description)}"><meta property="og:type" content="{'article' if article else 'website'}"><meta property="og:site_name" content="Greenskeeper"><meta name="twitter:card" content="summary"><link rel="icon" href="{prefix}images/greenskeeper-ios.png"><link rel="apple-touch-icon" sizes="180x180" href="{prefix}images/greenskeeper-ios.png"><link rel="stylesheet" href="{prefix}assets/site.css?v=2">{structured}{'<script defer src="'+prefix+'assets/journal.js"></script>' if journal else ''}</head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1{viewport}"><title>{esc(title)}</title><meta name="description" content="{esc(description)}">{meta}<meta property="og:title" content="{social_title}"><meta property="og:description" content="{social_description}"><meta property="og:type" content="{'article' if article else 'website'}"><meta property="og:site_name" content="Greenskeeper"><link rel="icon" href="{prefix}images/greenskeeper-ios.png"><link rel="apple-touch-icon" sizes="180x180" href="{prefix}images/greenskeeper-ios.png"><link rel="stylesheet" href="{prefix}assets/site.css?v=2">{structured}{'<script defer src="'+prefix+'assets/journal.js"></script>' if journal else ''}</head>
 <body class="{'inside' if path else 'landing'}"><a class="skip" href="#main">Skip to content</a><header class="wrap"><nav class="nav" aria-label="Main navigation"><a class="brand" href="{prefix or './'}"><img src="{prefix}images/greenskeeper-mark.webp" width="36" height="36" alt="">Greenskeeper</a><div class="nav-links"><a class="about-link" href="{prefix}#your-game">The app</a><a href="{prefix}tools/">Free tools</a><a href="{prefix}blog/" {'aria-current="page"' if journal else ''}>Journal</a><a href="{prefix}#faq">FAQ</a></div>{download_nav}</nav></header><main id="main">{body}</main><footer class="wrap"><div class="footer"><a class="brand" href="{prefix or './'}"><img src="{prefix}images/greenskeeper-mark.webp" width="36" height="36" alt="">Greenskeeper</a><div class="footer-links"><a href="{prefix}tools/">Free tools</a><a href="{prefix}blog/">Journal</a><a href="{prefix}support.html">Support</a><a href="{prefix}privacy.html">Privacy</a><a href="{prefix}terms.html">Terms</a></div></div><div class="copyright">© {date.today().year} Greenskeeper. For the love of the game.</div></footer></body></html>'''
 
 def article_page(post, posts, config):
@@ -113,7 +127,7 @@ def article_page(post, posts, config):
     note = '<p class="editor-note">This guide was created with AI assistance using the linked sources. Course access, rates, and conditions can change; confirm details directly before booking.</p>' if post.get('ai_assisted') else '<p class="editor-note">Our guides are editorial starting points, not official rankings. Confirm current access, rates, and course conditions directly before booking.</p>'
     body = f'''<div class="wrap"><div class="breadcrumb"><a href="../">Journal</a> / {esc(post['category'])}</div><header class="article-head"><span class="eyebrow">{esc(post['category'])}</span><h1>{esc(post['title'])}</h1><p>{esc(post['description'])}</p><span class="post-meta">Greenskeeper Journal · <time datetime="{post['date']}">{date.fromisoformat(post['date']).strftime('%B %d, %Y')}</time> · {minutes(post)} min read</span></header><div class="article-layout"><aside class="toc" aria-label="In this guide"><strong>IN THIS GUIDE</strong>{toc}</aside><article class="article-body"><p>{esc(post['intro'])}</p>{sections}{note}<section><h2>Put the trip together</h2><p>Build a <a href="../../tools/golf-trip-planner/">golf trip itinerary</a>, estimate your <a href="../../tools/golf-trip-budget-calculator/">group’s golf trip budget</a>, and check your <a href="../../tools/golf-daylight-calculator/">latest tee time before sunset</a>.</p></section><aside class="article-cta"><p>A few more courses for your “one day” list?</p><a href="{esc(config['app_store_url'])}">Keep your golf bucket list in Greenskeeper ↗</a></aside></article></div><section class="related"><h2>A little more inspiration.</h2>{{RELATED}}</section></div>'''
     body = body.replace('{RELATED}', '<div class="journal-grid">'+''.join(card(p,prefix) for p in [p for p in posts if p['slug'] != post['slug']][:3])+'</div>')
-    schema = {'@context':'https://schema.org','@type':'BlogPosting','headline':post['title'],'description':post['description'],'datePublished':post['date'],'dateModified':post['date'],'author':{'@type':'Organization','name':'Greenskeeper Journal'},'publisher':{'@id':config['url'].rstrip('/')+'/#organization'},'image':config['url'].rstrip('/')+'/images/canvas-preview.png','articleSection':post['category']}
+    schema = {'@context':'https://schema.org','@type':'BlogPosting','headline':post['title'],'description':post['description'],'datePublished':post['date'],'dateModified':post['date'],'author':{'@type':'Organization','name':'Greenskeeper Journal'},'publisher':{'@id':config['url'].rstrip('/')+'/#organization'},'image':config['url'].rstrip('/')+'/images/greenskeeper-coast.jpg','articleSection':post['category']}
     if config.get('url'):
         schema['mainEntityOfPage'] = config['url'].rstrip('/')+'/blog/'+post['slug']+'/'
     return page(post['title']+' | Greenskeeper Journal',post['description'],body,config,'blog/'+post['slug']+'/',prefix,schema,article=True)
