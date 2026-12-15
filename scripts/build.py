@@ -62,14 +62,17 @@ def minutes(post):
     words = len((' '.join([post['intro']] + [p for s in post['sections'] for p in s['paragraphs']])).split())
     return max(1, math.ceil(words / 200))
 
-FLAG = '<svg viewBox="0 0 80 80" fill="none" aria-hidden="true"><ellipse cx="40" cy="63" rx="30" ry="10" stroke="currentColor"/><path d="M40 63V10l25 10-25 10" stroke="currentColor" stroke-width="2"/><circle cx="25" cy="57" r="3" fill="currentColor"/></svg>'
-CONTOURS = '<svg class="contours" viewBox="0 0 500 650" fill="none" aria-hidden="true">' + ''.join(f'<ellipse cx="270" cy="330" rx="{r}" ry="{r*1.5}" stroke="currentColor" transform="rotate(-30 270 330)"/>' for r in range(80,550,36)) + '</svg>'
-
-def artwork(post):
-    return f'''<div class="post-art {esc(post.get('tone', 'sage'))}" aria-hidden="true"><svg viewBox="0 0 600 360" fill="none"><path d="M-40 310C100 80 220 380 390 80S680 160 640 10" stroke="currentColor" stroke-width="100" opacity=".12"/><path d="M-60 330C70 75 240 350 380 90S660 100 650 10" stroke="currentColor" stroke-width="1" opacity=".35"/><path d="M-20 350C90 105 260 380 410 120S690 130 680 40" stroke="currentColor" stroke-width="1" opacity=".35"/><ellipse cx="310" cy="210" rx="66" ry="25" fill="currentColor" opacity=".15"/><path d="M310 210V100l49 19-49 19" stroke="currentColor" stroke-width="3"/><circle cx="276" cy="202" r="6" fill="#fff"/></svg><span>{esc(post.get('location', post['category']))}</span></div>'''
+def artwork(post, prefix):
+    location = post.get('location', post['category'])
+    scene = 'pacific'
+    if any(place in location for place in ('Bend', 'Denver', 'Colorado')):
+        scene = 'alpine'
+    elif any(place in location for place in ('Palm Springs', 'Scottsdale', 'Arizona')):
+        scene = 'desert'
+    return f"""<div class="post-art" aria-hidden="true"><img src="{prefix}images/{scene}.jpg" loading="lazy" alt=""><span>{esc(location)}</span></div>"""
 
 def card(post, prefix=''):
-    return f'''<article class="post-card" data-post data-category="{esc(post['category'])}" data-search="{esc((post['title']+' '+post['description']+' '+post.get('location','')).lower())}"><a href="{prefix}blog/{esc(post['slug'])}/">{artwork(post)}<span class="post-meta">{esc(post['category'])} &nbsp; / &nbsp; {minutes(post)} min read</span><h3>{esc(post['title'])}</h3><p>{esc(post['description'])}</p><span class="read-link">Read the guide ↗</span></a></article>'''
+    return f'''<article class="post-card" data-post data-category="{esc(post['category'])}" data-search="{esc((post['title']+' '+post['description']+' '+post.get('location','')).lower())}"><a href="{prefix}blog/{esc(post['slug'])}/">{artwork(post, prefix)}<span class="post-meta">{esc(post['category'])} &nbsp; / &nbsp; {minutes(post)} min read</span><h3>{esc(post['title'])}</h3><p>{esc(post['description'])}</p><span class="read-link">Read the guide ↗</span></a></article>'''
 
 def page(title, description, body, config, path='', prefix='', schema=None, journal=False, article=False):
     base = config.get('url', '').rstrip('/')
@@ -93,10 +96,12 @@ def page(title, description, body, config, path='', prefix='', schema=None, jour
     meta += f'<script defer src="{prefix}assets/analytics.js"></script>'
     social_image = base+'/images/canvas-preview.png'
     meta += f'<meta property="og:image" content="{esc(social_image)}"><meta property="og:image:alt" content="Greenskeeper golf course collection"><meta name="twitter:title" content="{esc(title)}"><meta name="twitter:description" content="{esc(description)}"><meta name="twitter:image" content="{esc(social_image)}"><meta name="robots" content="index,follow,max-image-preview:large">'
-    download_nav = '' if article else f'<a class="button small" href="{esc(config["app_store_url"])}">Get the app ↗</a>'
+    if not path:
+        meta += '<link rel="preload" as="image" href="images/address.webp"><link rel="preload" as="image" href="images/ball.webp"><link rel="stylesheet" href="assets/story.css">'
+    download_nav = '' if article else f'<a class="button small" href="{esc(config["app_store_url"])}">Get the app <span aria-hidden="true">↗</span></a>'
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(title)}</title><meta name="description" content="{esc(description)}">{meta}<meta property="og:title" content="{esc(title)}"><meta property="og:description" content="{esc(description)}"><meta property="og:type" content="{'article' if article else 'website'}"><meta property="og:site_name" content="Greenskeeper"><meta name="twitter:card" content="summary"><link rel="icon" href="{prefix}images/greenskeeper-logo.png"><link rel="stylesheet" href="{prefix}assets/site.css">{structured}{'<script defer src="'+prefix+'assets/journal.js"></script>' if journal else ''}</head>
-<body><a class="skip" href="#main">Skip to content</a><header class="wrap"><nav class="nav" aria-label="Main navigation"><a class="brand" href="{prefix or './'}"><img src="{prefix}images/greenskeeper-logo.png" width="36" height="36" alt="">Greenskeeper</a><div class="nav-links"><a class="about-link" href="{prefix}#your-game">The app</a><a href="{prefix}tools/">Free tools</a><a href="{prefix}blog/" {'aria-current="page"' if journal else ''}>Journal</a>{download_nav}</div></nav></header><main id="main">{body}</main><footer class="wrap"><div class="footer"><a class="brand" href="{prefix or './'}">Greenskeeper<span aria-hidden="true">↗</span></a><div class="footer-links"><a href="{prefix}tools/">Free tools</a><a href="{prefix}blog/">Journal</a><a href="{prefix}support.html">Support</a><a href="{prefix}privacy.html">Privacy</a><a href="{prefix}terms.html">Terms</a></div></div><div class="copyright">© {date.today().year} Greenskeeper. For the love of the game.</div></footer></body></html>'''
+<body class="{'inside' if path else 'landing'}"><a class="skip" href="#main">Skip to content</a><header class="wrap"><nav class="nav" aria-label="Main navigation"><a class="brand" href="{prefix or './'}"><img src="{prefix}images/greenskeeper-logo.png" width="36" height="36" alt="">Greenskeeper</a><div class="nav-links"><a class="about-link" href="{prefix}#your-game">The app</a><a href="{prefix}tools/">Free tools</a><a href="{prefix}blog/" {'aria-current="page"' if journal else ''}>Journal</a><a href="{prefix}#faq">FAQ</a></div>{download_nav}</nav></header><main id="main">{body}</main><footer class="wrap"><div class="footer"><a class="brand" href="{prefix or './'}"><img src="{prefix}images/greenskeeper-logo.png" width="36" height="36" alt="">Greenskeeper</a><div class="footer-links"><a href="{prefix}tools/">Free tools</a><a href="{prefix}blog/">Journal</a><a href="{prefix}support.html">Support</a><a href="{prefix}privacy.html">Privacy</a><a href="{prefix}terms.html">Terms</a></div></div><div class="copyright">© {date.today().year} Greenskeeper. For the love of the game.</div></footer></body></html>'''
 
 def article_page(post, posts, config):
     prefix = '../../'
@@ -117,9 +122,9 @@ def build(root=ROOT, output=None):
     if config['url']:
         safe_url(config['url'])
     posts = read_posts(root)
-    download = f'<a class="button" href="{esc(config["app_store_url"])}">Download for iPhone <span aria-hidden="true">↗</span></a>'
+    download = f'<a class="button" href="{esc(config["app_store_url"])}"><svg width="19" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.1 0c.2 2.5-1.9 5.3-4.8 5.4C12 3 14.2.3 17.1 0ZM21.7 8.1c-4.2 2.5-3.5 8 .6 9.5-1 2.8-3.2 6.3-5.4 6.3-1.7 0-2.5-1.1-4.5-1.1s-3 1.1-4.6 1.1C5.3 23.9 1.5 18 1.5 13c0-4.3 2.8-7.2 6.2-7.2 1.8 0 3.3 1.2 4.5 1.2 1.1 0 3-1.3 5-1.3 1.6 0 3.4.7 4.5 2.4Z"/></svg>Download for iPhone</a>'
     home = (root/'templates/home.html').read_text()
-    for key,value in {'DOWNLOAD':download,'CONTOURS':CONTOURS,'FLAG':FLAG,'APP_URL':esc(config['app_store_url']),'POSTS':''.join(card(p) for p in posts[:3])}.items():
+    for key,value in {'DOWNLOAD':download,'APP_URL':esc(config['app_store_url']),'POSTS':''.join(card(p) for p in posts[:3])}.items():
         home = home.replace('{{'+key+'}}',value)
     output.mkdir(parents=True,exist_ok=True)
     home = page('Golf Course Tracker & Bucket List App | Greenskeeper','Track golf courses you’ve played, build a course bucket list, and keep your golf memories. Get Greenskeeper for iPhone and explore free golf planning tools.',home,config)

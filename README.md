@@ -13,6 +13,17 @@ Open http://localhost:4173. Edit `templates/home.html` for homepage copy, `asset
 
 Articles render as complete HTML without JavaScript, with unique titles/descriptions, canonicals, BlogPosting metadata, linked sources, related guides, and a small product CTA after the article. Search and category filtering enhance the journal when JavaScript is available. Illustrations are decorative, not photos of the named courses. Article read times are calculated from content.
 
+## Scroll through the 18th
+
+The homepage renders a four-shot par 5 on a sticky canvas. Scroll in either direction or use Play the round. The web build never downloads the offline review movie in docs. The opening uses a high-resolution poster and 144 individually seekable WebP frames. The player decodes a window of nearby frames and holds a sparse set for large jumps. With reduced motion enabled or a missing animation asset, the site keeps the landing copy and regular content without a long scroll track.
+
+- `assets/round.js` samples the camera, elevation, ball, grass, pin, and driver from a normalized 0–100 clock. The fictional hole is a 724 × 2172 overhead image at four pixels per metre.
+- `scripts/cinema/render.sh` rebuilds the opening on macOS with Blender 5.3, sips and cwebp. The animation runs at 12 frames per unit of the shot clock. The impact frame is 60. Both the tee shot and the overhead ball use a single-color imprint derived from `images/greenskeeper-logo.png`, the same app icon used in the header and footer. The web build uses the committed renders and requires none of these tools.
+- `assets/golfer.js` poses the golfer and projects the shadow. Impact is at phase 0.65.
+- `assets/story.js` manages loading, scroll, playback, and the responsive canvas. Each `data-window` in `templates/home.html` is a sequence of four clock positions for entering, holding, and leaving. `assets/story.css` styles the overlays.
+- `images/screen-*.jpg` are Greenskeeper 2.0 marketing simulator captures with sample data. The distant backdrop and overhead artwork are generated images. The foreground of the drive is a custom 3D scene rendered offline with Cycles.
+- Run `node --test tests/round.test.cjs` for trajectory, camera framing, deterministic reverse rendering, and control checks. These checks use simulated canvas and DOM APIs.
+
 ## GitHub Pages setup
 
 1. Push these changes to `main` in `j5ke/greenskeeper`.
