@@ -5,69 +5,70 @@
   const canvas=stage.querySelector('canvas');
   canvas.hidden=true;
   const ctx=canvas.getContext('2d',{alpha:false});
-  if (!ctx || !window.GolfRound || !window.drawGolfer) return;
+  if (!ctx || !window.GolfRound) return;
   const {ease,render}=window.GolfRound;
   const intro=stage.querySelector('.intro'), shade=stage.querySelector('.cinema-shade');
   const toggle=stage.querySelector('.toggle'), bar=stage.querySelector('.timeline');
   const yardage=stage.querySelector('.yardage');
   const chapters=Array.from(stage.querySelectorAll('[data-window]'),el=>({
-    el,times:el.dataset.window.split(',').map(Number),image:el.querySelector('img')
+    el,times:el.dataset.window.split(',').map(Number),image:el.querySelector('img'),
+    mobile:el.dataset.mobileEnter?.split(',').map(Number)
   }));
   const shots=Array.from(stage.querySelectorAll('[data-shot]'));
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   const art={};
   let w,h,span,top,clock=0,goal=0,frame=0,previous=0,playing=false,enabled=false;
-  let inView=true;
-  // Keep a short decode window around the playhead plus one image per
-  // second of shot time for large jumps. The poster is always available.
-  function launchSequence(poster) {
+  let inView=true,bufferedFor=0;
+  // Keep only a moving decode window, with a few landing frames for jumps.
+  // A new seek replaces the queue, so fast scrolling never starts the whole film.
+  function sequence(poster) {
     const ready=new Map([[0,poster]]), pending=new Set(), failed=new Set();
-    const keys=[60,84,120,144,36,12,24,48,72,96,108,132];
-    let target=-1, direction=1, queue=[];
+    const anchors=new Set([0,60,145,385,665,875,1005]);
+    let target=-1, queue=[], direction=1;
+    let last={index:0,image:poster};
     function pump() {
-      while(pending.size<5 && queue.length) {
+      while(!reduced.matches && pending.size<6 && queue.length) {
         const index=queue.shift();
-        if(ready.has(index)||pending.has(index)||failed.has(index)) continue;
+        if(index<1 || index>1005 || ready.has(index) || pending.has(index) || failed.has(index)) continue;
         pending.add(index);
         const image=new Image();
         image.decoding='async';
+        image.onerror=()=>{pending.delete(index);failed.add(index);pump()};
         image.onload=async()=>{
-          // Complete decode before swapping the canvas's frame on Safari.
           if(image.decode) {
             try { await image.decode() } catch { image.onerror();return }
           }
           pending.delete(index);
-          if(keys.includes(index)||Math.abs(target-index)<=14) {
+          if(anchors.has(index) || Math.abs(target-index)<=16) {
             ready.set(index,image);
-            if(clock<12.55 && (!ready.has(target) || index===target)) schedule();
+            if(!ready.has(target) || index===target) schedule();
           }
           pump();
         };
-        image.onerror=()=>{pending.delete(index);failed.add(index);pump()};
-        image.src='images/launch/'+String(index).padStart(3,'0')+'.webp';
+        image.src=window.GolfRound.source(index);
       }
     }
-    return time=>{
-      const next=Math.min(144,Math.max(0,Math.round(time*12)));
+    return next=>{
       if(!reduced.matches && next!==target) {
         direction=next>target?1:-1;
         target=next;
         for(const i of ready.keys()) {
-          if(i && !keys.includes(i) && Math.abs(target-i)>14) ready.delete(i);
+          if(!anchors.has(i) && Math.abs(target-i)>16) ready.delete(i);
         }
         queue=[target];
-        for(let n=1;n<=14;n++) {
+        for(let n=1;n<=16;n++) {
           queue.push(target+n*direction);
           if(n<=6) queue.push(target-n*direction);
-          if(n%3===0) queue.push(keys[n/3-1]);
         }
-        queue.push(...keys);
-        queue=queue.filter(i=>i>0 && i<=144);
+        if(next) queue.splice(5,0,...anchors);
         pump();
       }
-      let index=0;
+      // Retain the last painted frame across a jump until a better one
+      // arrives. Never flash the opening poster between two drone frames.
+      let index=last.index;
       for(const i of ready.keys()) if(Math.abs(next-i)<Math.abs(next-index)) index=i;
-      return {index,image:ready.get(index)};
+      if(index!==last.index) last={index,image:ready.get(index)};
+      return last;
     };
   }
   function paint(t) {
@@ -79,8 +80,9 @@
     intro.inert=fade>.96;
     stage.classList.toggle('in-play',t>2);
     let opacity=0;
-    for(const {el,times:[a,b,c,d],image} of chapters) {
-      const enter=ease(portrait && a===10?12.2:a,b,t),exit=ease(c,d,t),alpha=enter-exit;
+    for(const {el,times:[a,b,c,d],image,mobile} of chapters) {
+      const enter=portrait && mobile ? ease(mobile[0],mobile[1],t) : ease(a,b,t);
+      const exit=ease(c,d,t),alpha=enter-exit;
       opacity=Math.max(alpha,opacity);
       el.style.visibility=alpha?'visible':'hidden';
       el.style.opacity=alpha;
@@ -119,6 +121,17 @@
     const dt=Math.min(50,previous?now-previous:16);
     previous=now;
     if(playing) {
+      // Let automatic playback wait briefly for a delayed decode. Manual
+      // scrolling always takes priority, including an immediate direction change.
+      const wanted=window.GolfRound.sample(clock);
+      const lag=Math.abs(art.sequence(wanted).index-wanted);
+      if(lag>1 && bufferedFor<180) {
+        bufferedFor+=dt;
+        paint(clock);
+        schedule();
+        return;
+      }
+      if(lag<=1) bufferedFor=0;
       // Give the faster part of each swing a short slow-motion beat.
       const impact=[5,41.2,68.55,88.9].some(n=>Math.abs(n-clock)<1.1);
       clock=Math.min(100,clock+dt/(impact?640:406));
@@ -168,14 +181,10 @@
     const height=stage.clientHeight;
     root.style.height=height+Math.max(height,600)*9+'px';
   }
-  const first=Promise.all(['address','ball'].map(load));
-  first.then(()=>{
-    art.launch=launchSequence(art.address);
-    w=stage.clientWidth;h=stage.clientHeight;
-    canvas.width=w;canvas.height=h;paint(0);canvas.hidden=false;
-  }).catch(()=>canvas.hidden=true);
-  Promise.all([first,...['hole','turf'].map(load)]).then(()=>{
+  load('address').then(()=>{
+    art.sequence=sequence(art.address);
     layout();
+    canvas.hidden=false;
     window.addEventListener('scroll',sync,{passive:true});
     new ResizeObserver(()=>{if(stage.clientWidth!==w||stage.clientHeight!==h) layout()}).observe(stage);
     new IntersectionObserver(([entry])=>{

@@ -97,7 +97,7 @@ def page(title, description, body, config, path='', prefix='', schema=None, jour
     social_image = base+'/images/canvas-preview.png'
     meta += f'<meta property="og:image" content="{esc(social_image)}"><meta property="og:image:alt" content="Greenskeeper golf course collection"><meta name="twitter:title" content="{esc(title)}"><meta name="twitter:description" content="{esc(description)}"><meta name="twitter:image" content="{esc(social_image)}"><meta name="robots" content="index,follow,max-image-preview:large">'
     if not path:
-        meta += '<link rel="preload" as="image" href="images/address.webp"><link rel="preload" as="image" href="images/ball.webp"><link rel="stylesheet" href="assets/story.css">'
+        meta += '<link rel="preload" as="image" href="images/address.webp"><link rel="stylesheet" href="assets/story.css">'
     download_nav = '' if article else f'<a class="button small" href="{esc(config["app_store_url"])}">Get the app <span aria-hidden="true">↗</span></a>'
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(title)}</title><meta name="description" content="{esc(description)}">{meta}<meta property="og:title" content="{esc(title)}"><meta property="og:description" content="{esc(description)}"><meta property="og:type" content="{'article' if article else 'website'}"><meta property="og:site_name" content="Greenskeeper"><meta name="twitter:card" content="summary"><link rel="icon" href="{prefix}images/greenskeeper-logo.png"><link rel="stylesheet" href="{prefix}assets/site.css">{structured}{'<script defer src="'+prefix+'assets/journal.js"></script>' if journal else ''}</head>

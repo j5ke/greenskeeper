@@ -4,7 +4,7 @@ const {readFileSync} = require('node:fs');
 const vm = require('node:vm');
 
 const window = {};
-for (const script of ['golfer','round']) {
+for (const script of ['round']) {
   vm.runInNewContext(readFileSync('assets/'+script+'.js','utf8'),{window});
 }
 const {position,camera,render,plays}=window.GolfRound;
@@ -38,26 +38,42 @@ test('second shot passes just left of the measured fairway bunker lip',()=>{
   assert.ok(nearest>0 && nearest<2);
 });
 
-test('on portrait, landscape, and ultrawide screens the chase retains the ball and the putt rolls forward',()=>{
-  for(const [width,height] of [[320,640],[390,844],[844,390],[768,1024],[1440,900],[3440,1440]]) {
+test('portrait, landscape, and ultrawide crops keep the subject and cover the viewport',()=>{
+  for (const [width,height] of [[320,640],[390,844],[844,390],[768,1024],[1440,900],[3440,1440]]) {
     let last=0;
-    for(let step=140;step<=950;step++){
+    for(let step=120;step<=980;step++){
       const t=step/10;
-      const {focus,project,scale}=camera(width,height,t);
-      const {x,y}=project(focus);
-      assert.ok(x>0 && x<width && y>0 && y<height,'framing at '+t);
-      assert.ok(scale>0);
+      const {focus,x,y,width:w,height:h}=camera(width,height,t);
+      assert.ok(x<=0 && y<=.01 && x+w>=width-.01 && y+h>=height-.01);
+      assert.ok(Math.abs(w/h-16/9)<1e-6);
       if(t>=88.9) {
-        assert.ok(y>=last-.001,'putt at '+t);
-        last=y;
-        assert.ok(project({x:337,y:2018}).y<height*.85);
+        assert.ok(focus.y>=last-.001,'putt at '+t);
+        last=focus.y;
+      }
+      if(t===36 || t===64 || t===85){
+        const subject=x+w*(t===85?.605:.62);
+        assert.ok(subject>width*.25 && subject<width*.75);
       }
     }
   }
 });
 
+test('frame schedule is continuous in each camera, holds the finish and seeks the correct files',()=>{
+  const {sample,source}=window.GolfRound;
+  assert.equal(sample(0),0);
+  assert.equal(sample(5),60);
+  assert.equal(sample(11.99),144);
+  assert.equal(source(sample(12)),'images/round/0120.webp');
+  assert.equal(source(sample(41.2)),'images/round/0412.webp');
+  assert.equal(source(sample(68.6)),'images/round/0686.webp');
+  assert.equal(source(sample(88.9)),'images/round/0889.webp');
+  assert.equal(source(sample(95)),'images/round/0950.webp');
+  assert.equal(sample(98),sample(100));
+  assert.equal(new Set(Array.from({length:10001},(_,n)=>sample(n/100))).size,1006);
+});
+
 test('scrubbing backwards reproduces the same canvas commands without unbalanced state or non-finite arguments',()=>{
-  const art={address:'poster',launch:t=>({index:Math.round(t*12),image:'launch'+t}),hole:'hole',ball:'ball',turf:'turf'};
+  const art={address:'poster',sequence:index=>({index,image:'frame'+index})};
   function trace(time) {
     let depth=0;
     const commands=[];
@@ -122,8 +138,7 @@ test('round controls play, pause, seek, rewind, replay and honor reduced motion'
     ResizeObserver:Observer,IntersectionObserver:Observer,
     requestAnimationFrame:cb=>queue.push(cb),
     scrollTo({top}){env.scrollY=top;events.scroll()},
-    drawGolfer:window.drawGolfer,
-    GolfRound:{ease:window.GolfRound.ease,render(ctx,w,h,t,art){clock=t;if(t<=12)shown=art.launch(t).index;return camera(w,h,t)}}
+    GolfRound:{...window.GolfRound,render(ctx,w,h,t,art){clock=t;shown=art.sequence(window.GolfRound.sample(t)).index;return camera(w,h,t)}}
   };
   env.window=env;
   vm.runInNewContext(readFileSync('assets/story.js','utf8'),env);
@@ -141,9 +156,11 @@ test('round controls play, pause, seek, rewind, replay and honor reduced motion'
   assert.equal(queue.length,0);
   shots[3].onclick();advance(100);
   assert.equal(clock,85);
+  assert.equal(shown,875);
   assert.equal(find('.yardage').textContent,'20 ft');
   env.scrollTo({top:1440});advance(100);
   assert.equal(clock,20);
+  assert.equal(shown,225);
   assert.equal(windows[0].style.opacity,1);
   find('.toggle').onclick();advance(2200);
   assert.equal(clock,100);
@@ -165,7 +182,7 @@ test('macro frames cover the viewport and draw a single ball through impact',()=
         if(k.startsWith('create'))return ()=>({addColorStop(){}});
         return ()=>{};
       }});
-      render(ctx,width,height,i/12,{launch:t=>({image:i,index:Math.round(t*12)})});
+      render(ctx,width,height,i/12,{sequence:index=>({image:i,index})});
       assert.equal(images.length,1);
       const [frame,x,y,w,h]=images[0];
       assert.equal(frame,i);
@@ -176,8 +193,8 @@ test('macro frames cover the viewport and draw a single ball through impact',()=
 });
 
 test('every shot frame exists and has a WebP signature',()=>{
-  for(let i=1;i<=144;i++){
-    const frame=readFileSync('images/launch/'+String(i).padStart(3,'0')+'.webp');
+  for(let i=1;i<=1005;i++){
+    const frame=readFileSync(window.GolfRound.source(i));
     assert.equal(frame.toString('ascii',8,12),'WEBP');
   }
 });

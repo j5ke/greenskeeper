@@ -15,14 +15,14 @@ Articles render as complete HTML without JavaScript, with unique titles/descript
 
 ## Scroll through the 18th
 
-The homepage renders a four-shot par 5 on a sticky canvas. Scroll in either direction or use Play the round. The web build never downloads the offline review movie in docs. The opening uses a high-resolution poster and 144 individually seekable WebP frames. The player decodes a window of nearby frames and holds a sparse set for large jumps. With reduced motion enabled or a missing animation asset, the site keeps the landing copy and regular content without a long scroll track.
+The homepage follows a four-shot par 5 in either scroll direction. Play the round drives the same clock automatically. The page loads a still for reduced motion. A moving window of decoded WebP frames supports fast reversal, and a small set of retained frames covers large jumps. The review movie stays out of the public site.
 
-- `assets/round.js` samples the camera, elevation, ball, grass, pin, and driver from a normalized 0–100 clock. The fictional hole is a 724 × 2172 overhead image at four pixels per metre.
-- `scripts/cinema/render.sh` rebuilds the opening on macOS with Blender 5.3, sips and cwebp. The animation runs at 12 frames per unit of the shot clock. The impact frame is 60. Both the tee shot and the overhead ball use a single-color imprint derived from `images/greenskeeper-logo.png`, the same app icon used in the header and footer. The web build uses the committed renders and requires none of these tools.
-- `assets/golfer.js` poses the golfer and projects the shadow. Impact is at phase 0.65.
-- `assets/story.js` manages loading, scroll, playback, and the responsive canvas. Each `data-window` in `templates/home.html` is a sequence of four clock positions for entering, holding, and leaving. `assets/story.css` styles the overlays.
-- `images/screen-*.jpg` are Greenskeeper 2.0 marketing simulator captures with sample data. The distant backdrop and overhead artwork are generated images. The foreground of the drive is a custom 3D scene rendered offline with Cycles.
-- Run `node --test tests/round.test.cjs` for trajectory, camera framing, deterministic reverse rendering, and control checks. These checks use simulated canvas and DOM APIs.
+- `scripts/cinema/render.sh` builds the opening on macOS with Blender 5.3, sips and cwebp. `scripts/cinema/render-course.sh` builds the six remaining segments. The Pages build uses the committed renders directly.
+- `launch.py` supplies the dimpled shell and single-color imprint from `images/greenskeeper-logo.png`. `round.py` frames the centimeter-scale iron, wedge and putting rigs. `irons.py` builds the three clubs.
+- `drone.py` tracks the flying ball, shot trace and flag in meters. `coast.py` uses the original 724 × 2172 course image at four pixels per meter as surface color and terrain reference. `player.py` poses the golfer on the sloping lies.
+- `assets/round.js` maps the 0–100 clock to the poster and 144 launch frames at 12 samples per unit, followed by 861 course frames at 10 samples per unit. The last frame holds from 98 through 100. Keep trajectory changes in sync with the renderer and regenerate affected segments.
+- `assets/story.js` handles frame loading, scroll and playback. Each `data-window` in `templates/home.html` gives the four clock positions for entering, holding and leaving. `assets/story.css` styles the overlays. The iPhone screenshots are Greenskeeper 2.0 marketing captures with sample data.
+- Run `node --test tests/round.test.cjs` to verify the frame manifest, camera framing, trajectory, reverse rendering and controls with simulated canvas and DOM APIs.
 
 ## GitHub Pages setup
 
